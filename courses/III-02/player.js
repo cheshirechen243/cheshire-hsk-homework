@@ -656,7 +656,33 @@
         $$('#outline .oi').forEach(b => b.classList.toggle('cur', +b.dataset.i === S.i));
         store.set('pos', S.i);
         const dir = opts.dir || 0;
-        if (dir && olds.length && root.animate) {
+        if (dir === 1 && s.morph && olds.length && root.animate && slides[opts.from]) {          // PowerPoint's Morph: same-named / same-picture / same-text objects glide from where they were on the previous page
+            const ps = slides[opts.from], dur = Math.max(400, (s.morph.dur || 2000)), ease = 'cubic-bezier(.45,0,.25,1)';
+            const sig = o => o.kind === 'image' ? 'i|' + o.src : (o.html != null ? 't|' + String(o.html).replace(/<[^>]*>/g, '') : '');
+            const used = new Set(), pairs = [];
+            (s.objects || []).forEach(o => {
+                const m = (ps.objects || []).find(p => !used.has(p.id) && p.kind === o.kind && p.name && p.name === o.name && (o.kind !== 'image' || p.src === o.src))
+                    || (sig(o) && (ps.objects || []).find(p => !used.has(p.id) && sig(p) === sig(o)));
+                if (m) { used.add(m.id); pairs.push([m, o]); }
+            });
+            const vr = view.getBoundingClientRect();
+            const pairedNew = new Set(pairs.map(q => q[1].id));
+            // the old page stays underneath while its matched objects hide and the new page's copies glide from the old position
+            olds.forEach(ol => { pairs.forEach(([p]) => { const e = ol.querySelector('.o[data-id="' + p.id + '"]'); if (e) e.dataset.morphFrom = '1'; }); });
+            pairs.forEach(([p, o]) => {
+                const ne = root.querySelector('.o[data-id="' + o.id + '"]'), oe = olds.map(ol => ol.querySelector('.o[data-id="' + p.id + '"]')).find(Boolean);
+                if (!ne || !oe) return;
+                const a = oe.getBoundingClientRect(), b = ne.getBoundingClientRect(); if (!b.width || !b.height) return;
+                oe.style.visibility = 'hidden';
+                ne.style.transformOrigin = '0 0';
+                const base = getComputedStyle(ne).transform; const bt = base && base !== 'none' ? base + ' ' : '';
+                ne.animate([{ transform: 'translate(' + (a.left - b.left) + 'px,' + (a.top - b.top) + 'px) scale(' + (a.width / b.width) + ',' + (a.height / b.height) + ') ' + bt }, { transform: bt || 'none' }], { duration: dur, easing: ease, fill: 'backwards' });
+            });
+            root.querySelectorAll('.o').forEach(e => { if (!pairedNew.has(e.dataset.id)) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur, easing: ease, fill: 'backwards' }); });
+            olds.forEach(o => o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur, easing: ease, fill: 'forwards' }));
+            root.animate([{ opacity: 1 }, { opacity: 1 }], { duration: dur });
+            setTimeout(() => olds.forEach(o => o.remove()), dur + 50);
+        } else if (dir && olds.length && root.animate) {
             const opt = { duration: 480, easing: 'cubic-bezier(.65,0,.25,1)', fill: 'backwards' };
             root.animate([{ transform: 'translateY(' + (dir * 100) + '%)' }, { transform: 'translateY(0)' }], opt);
             const a = olds.map(o => o.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(' + (-dir * 100) + '%)' }], opt));
@@ -666,7 +692,7 @@
         preload(S.i, 4);
         CWP.emit('render');
     }
-    function goTo(i, fromEnd) { if (i < 0 || i >= slides.length) return; const dir = i === S.i ? 0 : (i > S.i ? 1 : -1); S.i = i; render({ fromEnd, dir }); closeOutline(); }
+    function goTo(i, fromEnd) { if (i < 0 || i >= slides.length) return; const dir = i === S.i ? 0 : (i > S.i ? 1 : -1), from = S.i; S.i = i; render({ fromEnd, dir, from }); closeOutline(); }
     function next() { if (cur && cur.next && cur.next()) { post(); CWP.emit('advance'); return; } if (S.i < slides.length - 1) goTo(S.i + 1); }
     function prev() { if (cur && cur.prev && cur.prev()) { post(); return; } if (S.i > 0) goTo(S.i - 1, true); }
     function toggleOutline() { $('#outline').classList.toggle('on'); }
