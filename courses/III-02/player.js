@@ -656,32 +656,33 @@
         $$('#outline .oi').forEach(b => b.classList.toggle('cur', +b.dataset.i === S.i));
         store.set('pos', S.i);
         const dir = opts.dir || 0;
-        if (dir === 1 && s.morph && olds.length && root.animate && slides[opts.from]) {          // PowerPoint's Morph: same-named / same-picture / same-text objects glide from where they were on the previous page
+        if (dir === 1 && s.morph && olds.length && root.animate && slides[opts.from]) {          // PowerPoint's Morph: what is the same on both pages stays untouched; only what changed glides / fades
             const ps = slides[opts.from], dur = Math.max(400, (s.morph.dur || 2000)), ease = 'cubic-bezier(.45,0,.25,1)';
+            const dropId = (k, v) => k === 'id' ? undefined : v;
+            const full = o => JSON.stringify(o, dropId), body = o => JSON.stringify(Object.assign({}, o, { x: 0, y: 0, w: 0, h: 0 }), dropId);
             const sig = o => o.kind === 'image' ? 'i|' + o.src : (o.html != null ? 't|' + String(o.html).replace(/<[^>]*>/g, '') : '');
-            const used = new Set(), pairs = [];
-            (s.objects || []).forEach(o => {
-                const m = (ps.objects || []).find(p => !used.has(p.id) && p.kind === o.kind && p.name && p.name === o.name && (o.kind !== 'image' || p.src === o.src))
-                    || (sig(o) && (ps.objects || []).find(p => !used.has(p.id) && sig(p) === sig(o)));
-                if (m) { used.add(m.id); pairs.push([m, o]); }
-            });
-            const vr = view.getBoundingClientRect();
-            const pairedNew = new Set(pairs.map(q => q[1].id));
-            // the old page stays underneath while its matched objects hide and the new page's copies glide from the old position
-            olds.forEach(ol => { pairs.forEach(([p]) => { const e = ol.querySelector('.o[data-id="' + p.id + '"]'); if (e) e.dataset.morphFrom = '1'; }); });
+            const used = new Set(), pairs = [], newObjs = s.objects || [], oldObjs = ps.objects || [];
+            const take = (test) => newObjs.forEach(o => { if (pairs.some(q => q[1] === o)) return; const m = oldObjs.find(p => !used.has(p.id) && test(p, o)); if (m) { used.add(m.id); pairs.push([m, o]); } });
+            take((p, o) => p.kind === o.kind && full(p) === full(o));                                                                                    // identical: stays
+            take((p, o) => p.kind === o.kind && p.name && p.name === o.name && (o.kind !== 'image' || p.src === o.src));                              // same name: moves / changes
+            take((p, o) => sig(o) && sig(p) === sig(o));                                                                                              // same picture / text: moves
+            const stage = root.querySelector('.stage, .o') && (root.querySelector('.o').parentNode);
+            const O = { duration: dur, easing: ease }, pairedNew = new Set(pairs.map(q => q[1].id));
+            const oldEl = id => olds.map(ol => ol.querySelector('.o[data-id="' + id + '"]')).find(Boolean);
             pairs.forEach(([p, o]) => {
-                const ne = root.querySelector('.o[data-id="' + o.id + '"]'), oe = olds.map(ol => ol.querySelector('.o[data-id="' + p.id + '"]')).find(Boolean);
-                if (!ne || !oe) return;
-                const a = oe.getBoundingClientRect(), b = ne.getBoundingClientRect(); if (!b.width || !b.height) return;
-                oe.style.visibility = 'hidden';
-                ne.style.transformOrigin = '0 0';
-                const base = getComputedStyle(ne).transform; const bt = base && base !== 'none' ? base + ' ' : '';
-                ne.animate([{ transform: 'translate(' + (a.left - b.left) + 'px,' + (a.top - b.top) + 'px) scale(' + (a.width / b.width) + ',' + (a.height / b.height) + ') ' + bt }, { transform: bt || 'none' }], { duration: dur, easing: ease, fill: 'backwards' });
+                if (full(p) === full(o)) return;                                                                                                          // nothing changes: no animation at all
+                const ne = root.querySelector('.o[data-id="' + o.id + '"]'), oe = oldEl(p.id); if (!ne || !oe) return;
+                const a = oe.getBoundingClientRect(), b = ne.getBoundingClientRect();
+                if (b.width && b.height && (Math.abs(a.left - b.left) > 1 || Math.abs(a.top - b.top) > 1 || Math.abs(a.width - b.width) > 1 || Math.abs(a.height - b.height) > 1)) {
+                    const base = getComputedStyle(ne).transform, bt = base && base !== 'none' ? base + ' ' : '';
+                    ne.style.transformOrigin = '0 0';
+                    ne.animate([{ transform: 'translate(' + (a.left - b.left) + 'px,' + (a.top - b.top) + 'px) scale(' + (a.width / b.width) + ',' + (a.height / b.height) + ') ' + bt }, { transform: bt || 'none' }], Object.assign({ fill: 'backwards' }, O));
+                }
+                if (body(p) !== body(o)) { ne.animate([{ opacity: 0 }, { opacity: 1 }], Object.assign({ fill: 'backwards' }, O)); const c = oe.cloneNode(true); ne.parentNode.insertBefore(c, ne); c.animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({ fill: 'forwards' }, O)); setTimeout(() => c.remove(), dur + 50); }   // content changed: old fades out under the new
             });
-            root.querySelectorAll('.o').forEach(e => { if (!pairedNew.has(e.dataset.id)) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur, easing: ease, fill: 'backwards' }); });
-            olds.forEach(o => o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur, easing: ease, fill: 'forwards' }));
-            root.animate([{ opacity: 1 }, { opacity: 1 }], { duration: dur });
-            setTimeout(() => olds.forEach(o => o.remove()), dur + 50);
+            newObjs.forEach(o => { if (pairedNew.has(o.id)) return; const e = root.querySelector('.o[data-id="' + o.id + '"]'); if (e) e.animate([{ opacity: 0 }, { opacity: 1 }], Object.assign({ fill: 'backwards' }, O)); });          // new things fade in
+            oldObjs.forEach(p => { if (used.has(p.id)) return; const oe = oldEl(p.id); const first = root.querySelector('.o'); if (!oe || !first) return; const c = oe.cloneNode(true); first.parentNode.insertBefore(c, first); c.animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({ fill: 'forwards' }, O)); setTimeout(() => c.remove(), dur + 50); });          // things that go away fade out
+            olds.forEach(o => o.remove());
         } else if (dir && olds.length && root.animate) {
             const opt = { duration: 480, easing: 'cubic-bezier(.65,0,.25,1)', fill: 'backwards' };
             root.animate([{ transform: 'translateY(' + (dir * 100) + '%)' }, { transform: 'translateY(0)' }], opt);
