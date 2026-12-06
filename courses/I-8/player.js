@@ -656,7 +656,34 @@
         $$('#outline .oi').forEach(b => b.classList.toggle('cur', +b.dataset.i === S.i));
         store.set('pos', S.i);
         const dir = opts.dir || 0;
-        if (dir && olds.length && root.animate) {
+        if (dir === 1 && s.morph && olds.length && root.animate && slides[opts.from]) {          // PowerPoint's Morph: what is the same on both pages stays untouched; only what changed glides / fades
+            const ps = slides[opts.from], dur = Math.max(400, (s.morph.dur || 2000)), ease = 'cubic-bezier(.45,0,.25,1)';
+            const dropId = (k, v) => k === 'id' ? undefined : v;
+            const full = o => JSON.stringify(o, dropId), body = o => JSON.stringify(Object.assign({}, o, { x: 0, y: 0, w: 0, h: 0 }), dropId);
+            const sig = o => o.kind === 'image' ? 'i|' + o.src : (o.html != null ? 't|' + String(o.html).replace(/<[^>]*>/g, '') : '');
+            const used = new Set(), pairs = [], newObjs = s.objects || [], oldObjs = ps.objects || [];
+            const take = (test) => newObjs.forEach(o => { if (pairs.some(q => q[1] === o)) return; const m = oldObjs.find(p => !used.has(p.id) && test(p, o)); if (m) { used.add(m.id); pairs.push([m, o]); } });
+            take((p, o) => p.kind === o.kind && full(p) === full(o));                                                                                    // identical: stays
+            take((p, o) => p.kind === o.kind && p.name && p.name === o.name && (o.kind !== 'image' || p.src === o.src));                              // same name: moves / changes
+            take((p, o) => sig(o) && sig(p) === sig(o));                                                                                              // same picture / text: moves
+            const stage = root.querySelector('.stage, .o') && (root.querySelector('.o').parentNode);
+            const O = { duration: dur, easing: ease }, pairedNew = new Set(pairs.map(q => q[1].id));
+            const oldEl = id => olds.map(ol => ol.querySelector('.o[data-id="' + id + '"]')).find(Boolean);
+            pairs.forEach(([p, o]) => {
+                if (full(p) === full(o)) return;                                                                                                          // nothing changes: no animation at all
+                const ne = root.querySelector('.o[data-id="' + o.id + '"]'), oe = oldEl(p.id); if (!ne || !oe) return;
+                const a = oe.getBoundingClientRect(), b = ne.getBoundingClientRect();
+                if (b.width && b.height && (Math.abs(a.left - b.left) > 1 || Math.abs(a.top - b.top) > 1 || Math.abs(a.width - b.width) > 1 || Math.abs(a.height - b.height) > 1)) {
+                    const base = getComputedStyle(ne).transform, bt = base && base !== 'none' ? base + ' ' : '';
+                    ne.style.transformOrigin = '0 0';
+                    ne.animate([{ transform: 'translate(' + (a.left - b.left) + 'px,' + (a.top - b.top) + 'px) scale(' + (a.width / b.width) + ',' + (a.height / b.height) + ') ' + bt }, { transform: bt || 'none' }], Object.assign({ fill: 'backwards' }, O));
+                }
+                if (body(p) !== body(o)) { ne.animate([{ opacity: 0 }, { opacity: 1 }], Object.assign({ fill: 'backwards' }, O)); const c = oe.cloneNode(true); ne.parentNode.insertBefore(c, ne); c.animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({ fill: 'forwards' }, O)); setTimeout(() => c.remove(), dur + 50); }   // content changed: old fades out under the new
+            });
+            newObjs.forEach(o => { if (pairedNew.has(o.id)) return; const e = root.querySelector('.o[data-id="' + o.id + '"]'); if (e) e.animate([{ opacity: 0 }, { opacity: 1 }], Object.assign({ fill: 'backwards' }, O)); });          // new things fade in
+            oldObjs.forEach(p => { if (used.has(p.id)) return; const oe = oldEl(p.id); const first = root.querySelector('.o'); if (!oe || !first) return; const c = oe.cloneNode(true); first.parentNode.insertBefore(c, first); c.animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({ fill: 'forwards' }, O)); setTimeout(() => c.remove(), dur + 50); });          // things that go away fade out
+            olds.forEach(o => o.remove());
+        } else if (dir && olds.length && root.animate) {
             const opt = { duration: 480, easing: 'cubic-bezier(.65,0,.25,1)', fill: 'backwards' };
             root.animate([{ transform: 'translateY(' + (dir * 100) + '%)' }, { transform: 'translateY(0)' }], opt);
             const a = olds.map(o => o.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(' + (-dir * 100) + '%)' }], opt));
@@ -666,7 +693,7 @@
         preload(S.i, 4);
         CWP.emit('render');
     }
-    function goTo(i, fromEnd) { if (i < 0 || i >= slides.length) return; const dir = i === S.i ? 0 : (i > S.i ? 1 : -1); S.i = i; render({ fromEnd, dir }); closeOutline(); }
+    function goTo(i, fromEnd) { if (i < 0 || i >= slides.length) return; const dir = i === S.i ? 0 : (i > S.i ? 1 : -1), from = S.i; S.i = i; render({ fromEnd, dir, from }); closeOutline(); }
     function next() { if (cur && cur.next && cur.next()) { post(); CWP.emit('advance'); return; } if (S.i < slides.length - 1) goTo(S.i + 1); }
     function prev() { if (cur && cur.prev && cur.prev()) { post(); return; } if (S.i > 0) goTo(S.i - 1, true); }
     function toggleOutline() { $('#outline').classList.toggle('on'); }
