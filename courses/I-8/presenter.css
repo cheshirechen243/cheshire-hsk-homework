@@ -128,3 +128,33 @@ body.student #pos{display:none}
 #sbar{flex:1 1 auto;min-width:0}#sbub{flex:1 1 auto;min-width:0;max-width:none;text-align:left}
 #sbub.hint{position:relative;left:auto;bottom:auto;white-space:normal;overflow:hidden;padding:.15rem .8rem;font-size:.9rem;line-height:1.2;max-height:3.2rem;box-shadow:0 2px 0 rgba(67,43,32,.25);z-index:auto}
 #sbub.hint .hq{margin:0}
+
+/* teacher side bar: heading rows, selected student frame, in-card judge buttons */
+#pside h4.rowh{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+#pside h4.rowh button{font-size:.8rem}
+#pstuadd{display:flex;gap:.3rem}#pstuadd button{border:0;border-radius:.7rem;background:#B8501C;color:#fff;font-weight:700;font-size:.9rem;padding:.2rem .7rem;cursor:pointer}#pstuadd button:hover{background:#d4642b}
+#pstu .ps{cursor:pointer;border-radius:14px;padding:4px 0 2px;border:3px solid transparent}
+#pstu .ps.sel{border-color:#BD582C;background:#FFE9C7;color:#5F2C16}
+#pstu .ps.sel .psc b{color:#8a3d1a}
+#pstu .ps .psc{margin-top:0}
+#pstage{position:relative}
+#jbar{position:absolute;left:50%;transform:translateX(-50%);bottom:12%;z-index:30;display:flex;gap:1.4rem}
+#jbar button{border:0;border-radius:1.6rem;font-weight:800;font-size:1.5rem;padding:.55rem 1.8rem;color:#fff;cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.25)}
+#jbar .jok{background:#3f9e5a}#jbar .jno{background:#d4503c}#jbar button:hover{filter:brightness(1.1)}
+
+/* students' bottom bar: every part has a fixed place and size (progress | friend | bubble | points | countdown | full screen) */
+body.student #dock{display:grid !important;grid-template-columns:clamp(8rem,22vw,22rem) 7.5rem minmax(0,1fr) 5.2rem 6.6rem 3rem;column-gap:.7rem;align-items:center;justify-content:stretch;padding:0 1rem}
+body.student #dock #progress{grid-column:1;flex:none;width:100%}
+body.student #sbar{display:contents}
+body.student #sme{grid-column:2;width:7.5rem;overflow:hidden}
+body.student #sme .sn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+body.student #sbub{grid-column:3;width:100%;height:3.1rem;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;overflow-y:auto;overflow-x:hidden;white-space:normal;line-height:1.2;font-size:.9rem;padding:.1rem .8rem;text-overflow:clip;scrollbar-width:thin}
+body.student #sbub.hint{max-height:none;height:3.1rem;display:block;padding-top:.35rem}
+body.student #ssc{grid-column:4;width:100%;box-sizing:border-box;text-align:center;padding:.1rem 0}
+body.student #scdv{grid-column:5;display:block !important;width:100%;box-sizing:border-box;text-align:center;visibility:hidden;white-space:nowrap;padding:.1rem 0}
+body.student #sfull{grid-column:6;width:3rem;height:3rem;padding:0}
+
+/* students' bubble: default line light grey in the course font; hints black, KaiTi for Chinese, the pinyin font for Latin letters */
+body.student #sbub.def{color:#a3a3a3;font-family:'HYYuJinLi 65U','汉仪玉筋隶 65U','KaiTi',serif;font-weight:400}
+body.student #sbub.hint{color:#000;font-family:'[UEE] TuffW01-Normal Pinyin','KaiTi','Kaiti SC','STKaiti',serif;font-weight:400}
+body.student #sbub.hint b,body.student #sbub.hint .ho span{font-weight:400;color:#000}

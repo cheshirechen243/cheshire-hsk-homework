@@ -1,3 +1,4 @@
+:root{color-scheme:only light}
 /* 课件工坊 · 对象/页面基础样式（编辑器和播放器共用） */
 .cw-stage{position:absolute;left:0;top:0;overflow:hidden;background:#fff;}
 .cw-bg,.cw-bgimg{position:absolute;inset:0;}

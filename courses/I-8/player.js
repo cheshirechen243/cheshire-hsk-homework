@@ -138,7 +138,7 @@
     function openStrokeV4(word, startChar, remote) {
         const V = project.meta && project.meta.strokeV4; if (!V || !V.tpl || !V.seg || !V.seg[word.han]) return false;
         let applied = 0, ready = false, evs = [], evn = 0;
-        const html = V.tpl.replace('/*SEG*/', () => V.seg[word.han]).replace(/<head[^>]*>/i, m => m + '<script>' + V4BRIDGE + '</script>');
+        const html = V.tpl.replace('/*SEG*/', () => V.seg[word.han]).replace(/<head[^>]*>/i, m => m + CW.fontCss() + CW.spkScript + '<script>' + V4BRIDGE + '</script>');
         const fr = h('iframe', { class: 'v4f', srcdoc: html });
         fr.style.cssText = 'width:1780px;height:990px;border:0;border-radius:28px;display:block;background:transparent';
         const role = MIRROR ? 'mirror' : STUDENT ? 'student' : 'teacher';
@@ -268,7 +268,7 @@
         return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
     }
     ((project.meta && project.meta.selfClick) || []).forEach(n => { if (slides[n - 1]) slides[n - 1].selfClick = true; });
-    slides.forEach(s => { if ((s.trig || []).length) s.selfClick = true; });          // choose-the-answer pages: the students click for themselves
+    slides.forEach(s => { const ch = CW.choiceOf(s); if (ch) { s.choice = true; s.selfClick = false; } else if ((s.trig || []).length) s.selfClick = true; });          // choose-the-answer pages: the students click for themselves
     function slideLabel(s, i) {
         if (s.name) return s.name;
         for (const o of s.objects || []) if (o.kind === 'box' && o.html) { const t = o.html.replace(/<[^>]+>/g, '').replace(/&#8203;|&nbsp;|​/g, '').trim(); if (t) return t.slice(0, 24); }
@@ -279,6 +279,54 @@
 
     let popOff = null;          // the click-away listener of the open pop-up: it must go when the pop-up closes, or it closes the NEXT pop-up at once (second blank could not be filled)
     function closePop() { $$('.czpop').forEach(p => p.remove()); if (popOff) { popOff(); popOff = null; } }
+
+    // ---- choose-the-answer pages (see CW.choiceOf): the student picks, the pick goes to the teacher, the teacher's reveal shows right / wrong
+    const CHMINE = (() => { try { return JSON.parse(sessionStorage.getItem('cw_ch_' + courseId) || '{}'); } catch (e) { return {}; } })();
+    const chSave = () => { try { sessionStorage.setItem('cw_ch_' + courseId, JSON.stringify(CHMINE)); } catch (e) { /* ignore */ } };
+    function choiceUI(stage, slide, runner) {
+        const CH = CW.choiceOf(slide); if (!CH) return null;
+        const mine = (CHMINE[slide.id] = CHMINE[slide.id] || {}), sid = slide.id, objOf = id => (CW.findObj(slide.objects, id) || {}).obj;
+        const box = ids => { const os = ids.map(objOf).filter(Boolean); const x0 = Math.min(...os.map(o => o.x)), y0 = Math.min(...os.map(o => o.y)), x1 = Math.max(...os.map(o => o.x + o.w)), y1 = Math.max(...os.map(o => o.y + o.h)); return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; };
+        const overlay = h('div', { class: 'chlay' }); stage.append(overlay);
+        const send = (key, val) => { if (CWP.canAnswer && !CWP.canAnswer('q', key)) return false; if (live.sendResp) live.sendResp(sid, 'q:' + key, val, 'pick'); return true; };
+        const place = (el, b, pad) => { el.style.left = (b.x - pad) + 'px'; el.style.top = (b.y - pad) + 'px'; el.style.width = (b.w + 2 * pad) + 'px'; el.style.height = (b.h + 2 * pad) + 'px'; return el; };
+        let pop = null; const closeP = () => { if (pop) { pop.remove(); pop = null; } };
+        function draw() {
+            overlay.innerHTML = ''; closeP();
+            if (CH.kind === 'pick') {
+                const rv = CH.revealed(runner), my = mine['1'];
+                CH.opts.forEach(op => {
+                    const b = box(op.ids), isMine = my === op.label;
+                    if (!rv && !isMine) return;
+                    const cls = rv ? (op.ok ? 'ok' : (isMine ? 'bad' : '')) : 'mine'; if (!cls) return;
+                    const r = place(h('div', { class: 'chring ' + cls }), b, 10); if (rv) r.append(h('i', { class: 'chbadge' }, op.ok ? '✔' : '✘')); overlay.append(r);
+                });
+                if (rv && !my) overlay.append(h('div', { class: 'chnote' }, '你还没有选答案 · Em chưa chọn'));
+            } else {
+                CH.items.forEach((it, i) => {
+                    const n = String(i + 1), my = mine[n], rv = CH.revealed(runner, it), b = { x: it.x - 8, y: it.y - 6, w: Math.max(it.w, 40) + 16, h: Math.max(it.h, 40) + 12 };
+                    if (rv) { if (my) overlay.append(place(h('div', { class: 'chmark ' + (my === it.letter ? 'ok' : 'bad') }, (my === it.letter ? '✔ ' : '✘ ') + my), { x: it.x + it.w + 4, y: it.y - 2, w: 70, h: 40 }, 0)); return; }
+                    const sp = place(h('button', { class: 'chspot' + (my ? ' has' : '') }, my || '？'), b, 0);
+                    sp.onclick = ev => {
+                        ev.stopPropagation(); closeP();
+                        pop = h('div', { class: 'chpop' }, CH.letters.map(L => h('button', { class: L === my ? 'on' : '', onclick: e2 => { e2.stopPropagation(); mine[n] = L; chSave(); send(n, L); draw(); } }, L)));
+                        pop.style.left = Math.max(4, Math.min(b.x - 20, 1280 - 330)) + 'px'; pop.style.top = (b.y + b.h + 4) + 'px'; overlay.append(pop);
+                    };
+                    overlay.append(sp);
+                });
+            }
+        }
+        if (CH.kind === 'pick') stage.addEventListener('click', ev => {
+            if (CH.revealed(runner)) return;
+            const o = ev.target.closest && ev.target.closest('[data-id]'); if (!o) return;
+            const op = CH.opts.find(x => x.ids.includes(o.dataset.id)); if (!op) return;
+            ev.stopPropagation(); mine['1'] = op.label; chSave(); send('1', op.label); draw();
+        });
+        stage.addEventListener('click', () => closeP());
+        draw();
+        let sig = '';
+        return setInterval(() => { const s2 = runner.k + ':' + runner.fired.join(','); if (s2 !== sig) { sig = s2; draw(); } }, 400);
+    }
 
     // ---- free slide
     function freeView(slide, opts) {
@@ -309,6 +357,8 @@
         if (sel) stage.addEventListener('click', ev => { if (ev.defaultPrevented || runner.trigs.length) return; const g = groups.find(x => !x.open); if (g) { g.open = true; paint(); } else runner.next(); });
         runner.resolve = resolve; runner.live = !STUDENT || sel; runner.onFire = () => { if (ROLE === 'teacher') post(); };          // click-triggered effects: the teacher's click goes to the students, who only watch
         if (embed || MIRROR) runner.resolve = null;
+        let chTimer = null;
+        if (STUDENT && !MIRROR && slide.choice) chTimer = choiceUI(stage, slide, runner);
         let audio = null;
         const interactive = slide.objects.some(o => o.quiz || o.cloze);
         if (STUDENT && !MIRROR && interactive && stage._scwin) stage._scwin.classList.add('free');
@@ -435,7 +485,7 @@
             scrollBy(dir) { const w = stage._scwin; if (!w || w.scrollHeight <= w.clientHeight + 2) return false; w.scrollBy({ top: dir * 160, behavior: 'smooth' }); return true; },
             quizReveal(data) { if (data === undefined && CWP.quizData) { data = CWP.quizData(slide); CWP.rvd = data; } revealNow(data); }, hasQuiz: slide.objects.some(o => o.quiz), slide,
             reset() { const had = stage.dataset.revealed; delete stage.dataset.revealed; CWP.rvd = null; $$('.qframe', stage).forEach(x => x.remove()); $$('.cz', stage).forEach(x => { if (x._raw) x.textContent = x._raw; x.classList.remove('ok', 'bad', 'sel'); }); if (had && ROLE === 'teacher') post(); },
-            destroy() { closePop(); if (CZ.rv && CZ.rv.slide === slide.id) CZ.rv = null; $$('audio,video', holder).forEach(m => m.pause()); hideBar(); videoSync = null; },
+            destroy() { clearInterval(chTimer); closePop(); if (CZ.rv && CZ.rv.slide === slide.id) CZ.rv = null; $$('audio,video', holder).forEach(m => m.pause()); hideBar(); videoSync = null; },
             next() { const g = groups.find(x => !x.open); if (g) { g.open = true; paint(); return true; } return runner.next(); },
             prev() { const g = groups.slice().reverse().find(x => x.open); if (g) { g.open = false; paint(); return true; } return runner.prev(); },
             finish() { groups.forEach(g => { g.open = true; }); paint(); runner.finish(); },
@@ -715,7 +765,7 @@
             document.body.classList.add('freemode'); document.body.classList.remove('compmode');
             if (opts.fromEnd) cur.finish();
         }
-        document.body.classList.toggle('selfclick', STUDENT && !MIRROR && !!s.selfClick); document.body.classList.toggle('hasvid', (s.objects || []).some(o => o.kind === 'video'));          // a video page: the courseware's bar steps aside, so the video's own bar can be used
+        document.body.classList.toggle('selfclick', STUDENT && !MIRROR && !!(s.selfClick || s.choice)); document.body.classList.toggle('hasvid', (s.objects || []).some(o => o.kind === 'video'));          // a video page: the courseware's bar steps aside, so the video's own bar can be used
         $('#crumb').innerHTML = (s.section ? `<b>${esc(s.section)}</b> · ` : '') + esc(slideLabel(s, S.i));
         $('#pos').textContent = (S.i + 1) + ' / ' + slides.length;
         $('#progress i').style.width = (S.i / Math.max(1, slides.length - 1) * 100) + '%';

@@ -484,3 +484,16 @@ body.student.selfclick #view{pointer-events:auto}
 /* new-version stroke window inside the courseware */
 .v4w .v4f{box-shadow:0 8px 40px rgba(0,0,0,.35)}
 body.student:not(.mirror) #modal-root .v4w{pointer-events:auto}
+
+/* choose-the-answer pages */
+.chlay{position:absolute;inset:0;pointer-events:none;z-index:40}
+.chring{position:absolute;box-sizing:border-box;border:7px solid #2f6fb0;border-radius:24px;background:rgba(47,111,176,.08)}
+.chring.ok{border-color:#2e9b57;background:rgba(46,155,87,.12)}.chring.bad{border-color:#d4503c;background:rgba(212,80,60,.12)}
+.chbadge{position:absolute;right:-14px;top:-18px;width:46px;height:46px;border-radius:50%;background:#fff;font:700 30px/46px sans-serif;text-align:center;font-style:normal;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.chring.ok .chbadge{color:#2e9b57}.chring.bad .chbadge{color:#d4503c}
+.chnote{position:absolute;left:50%;bottom:60px;transform:translateX(-50%);background:#fff;border:3px solid #910302;border-radius:20px;padding:6px 20px;font:700 26px sans-serif;color:#910302}
+.chspot{position:absolute;pointer-events:auto;box-sizing:border-box;border:4px dashed #2f6fb0;border-radius:50%;background:rgba(255,255,255,.85);color:#2f6fb0;font:700 34px/1 sans-serif;cursor:pointer;padding:0}
+.chspot.has{border-style:solid;background:#2f6fb0;color:#fff}
+.chmark{position:absolute;font:700 30px/40px sans-serif;white-space:nowrap}.chmark.ok{color:#2e9b57}.chmark.bad{color:#d4503c}
+.chpop{position:absolute;pointer-events:auto;display:flex;gap:6px;background:#fff;border:3px solid #2f6fb0;border-radius:18px;padding:8px;box-shadow:0 6px 18px rgba(0,0,0,.35);z-index:5}
+.chpop button{width:44px;height:44px;border-radius:50%;border:2px solid #2f6fb0;background:#fff;color:#2f6fb0;font:700 26px/1 sans-serif;cursor:pointer}.chpop button.on,.chpop button:hover{background:#2f6fb0;color:#fff}

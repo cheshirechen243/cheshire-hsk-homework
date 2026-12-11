@@ -318,7 +318,10 @@
     // ------------------------------------------------------------------ points (积分): the teacher gives them, everybody sees them
     let score = {}, scoreSeen = null;
     const scoreOf = e => score[e] || 0;
+    let selStu = null;          // the student the +5 / +10 buttons are for (click an avatar); default: whose turn it is
+    const selEmail = () => { const r = rosterOf(); if (selStu && r.some(x => x.email === selStu)) return selStu; const cu = ord.list[ord.i]; return cu ? cu.e : null; };
     function addScore(email, d) {
+        if (!email) { toast('先点右边栏里的一位同学（或等轮到谁），再加分'); return; }
         if (!PRES || !email) return;
         score[email] = Math.max(0, scoreOf(email) + d);
         sendUi({ score: Object.assign({}, score) }); renderScore(); if (d > 0) cheer(); try { renderSide(); } catch (e) { /* ignore */ }
@@ -337,7 +340,7 @@
     }
     function tickCd() {
         const left = cd ? Math.max(0, Math.ceil((cd.end - Date.now()) / 1000)) : null;
-        const sv = $('#scdv'); if (sv) { if (cd) { sv.style.display = 'block'; sv.textContent = left > 0 ? '⏱ ' + fmtT(left) : '⏰ 时间到！'; sv.className = left <= 0 ? 'end' : left <= 10 ? 'low' : ''; } else sv.style.display = 'none'; }
+        const sv = $('#scdv'); if (sv) { if (cd) { sv.style.visibility = 'visible'; sv.textContent = left > 0 ? '⏱ ' + fmtT(left) : '⏰ 时间到！'; sv.className = left <= 0 ? 'end' : left <= 10 ? 'low' : ''; } else { sv.style.visibility = 'hidden'; sv.textContent = ''; } }
         const ph = $('#pcdshow'); if (ph) ph.textContent = cd ? (left > 0 ? '剩余 ' + fmtT(left) : '时间到！') : '';
         if (cd && left === 0 && !cd.done) { cd.done = true; cd.clearAt = Date.now() + 6000; if (STUDENT || PRES) beep(); }
         if (cd && cd.clearAt && Date.now() > cd.clearAt) { cd = null; tickCd(); }
@@ -654,10 +657,10 @@
             h('section', null, h('h4', null, '下一步'), h('div', { id: 'pnext' }), h('div', { id: 'pnextl' })),
             h('section', { id: 'pcdsec' }, h('h4', null, '⏱ 倒计时（学生底部条同步计时）'), h('div', { id: 'pcd' })),
             h('section', { id: 'phsec' }, h('h4', null, '💬 学生的提示气泡'), h('div', { id: 'phint' })),
-            h('section', null, h('h4', null, '备注（点一下可以改）'), h('div', { id: 'pnotes' })),
+            h('section', null, h('h4', { class: 'rowh' }, h('span', null, '备注（点一下可以改）'), h('button', { class: 'btn sm', id: 'pnotebtn', title: '把这一页的备注原文发到学生底部条的提示气泡', onclick: () => { } }, '💬 发到学生气泡')), h('div', { id: 'pnotes' })),
             h('section', { id: 'pqsec' }, h('h4', null, '提问（点“发给全班”让学生打字回答）'), h('div', { id: 'pq' })),
             h('section', { id: 'pmsec' }, h('h4', null, '本页回答方式'), h('div', { id: 'pmode' })),
-            h('section', null, h('h4', { id: 'pstuh' }, '学生'), h('div', { id: 'pstu' }), h('div', { id: 'pord' })),
+            h('section', null, h('h4', { class: 'rowh' }, h('span', { id: 'pstuh' }, '学生'), h('span', { id: 'pstuadd' }, h('button', { title: '给框住的同学加 5 分', onclick: () => addScore(selEmail(), 5) }, '+5'), h('button', { title: '给框住的同学加 10 分', onclick: () => addScore(selEmail(), 10) }, '+10'))), h('div', { id: 'pstu' }), h('div', { id: 'pord' })),
             h('section', { id: 'pasec' }, h('h4', null, '本页学生作答（按完成先后）'), h('div', { id: 'pans2' })),
             h('section', null, h('button', { class: 'btn sm', onclick: downloadPatches, title: '把上课时改过的文字存成文件，回课件工坊“导入课堂中的修改”' }, '⬇ 下载课堂中的修改'), ' ', h('button', { class: 'btn sm', title: '已经合并进课件并重新导出后，清掉网站上保存的修改', onclick: () => { if (!confirm('清除网站上保存的所有课堂修改？（请先下载并合并回课件）')) return; Object.keys(patches).forEach(k => delete patches[k]); try { localStorage.removeItem(PKEY); } catch (e) { /* ignore */ } if (live.db) live.db.collection('coursePatch').doc(courseId).delete().catch(() => { }); toast('已清除'); } }, '清除')));
         const stage = h('div', { id: 'pstage' });
@@ -715,8 +718,9 @@
         const box = $('#pnext'); if (!box) return;
         const W0 = project.meta.W, H0 = project.meta.H;
         const i = P.S, cur = P.cur, st = cur && cur.state ? cur.state() : null;
-        let sl = null, k = 0, label = '';
-        if (cur && cur.runner && st && st.k < st.total) { sl = slides[i]; k = st.k + 1; label = '同一页的下一步（' + k + ' / ' + st.total + '）'; }
+        let sl = null, k = 0, label = '', full = false;
+        if (cur && st && st.cv && st.cv.some(v => !v) && slides[i].type === 'free') { sl = slides[i]; k = st.total || 0; full = true; label = '本页不挡的样子（全部显示）'; }
+        else if (cur && cur.runner && st && st.k < st.total) { sl = slides[i]; k = st.k + 1; label = '同一页的下一步（' + k + ' / ' + st.total + '）'; }
         else if (i + 1 < slides.length) { sl = slides[i + 1]; label = '下一页：' + P.slideLabel(sl, i + 1); }
         else label = '已经是最后一页';
         $('#pnextl').textContent = label;
@@ -727,7 +731,7 @@
         try {
             const stg = CW.makeStage(project, sl, { mode: 'thumb', resolve: P.resolve });
             stg.style.transform = 'scale(' + sc + ')'; stg.style.transformOrigin = '0 0'; box.append(stg);
-            safe(() => { if (sl.type === 'free' && (sl.anim || []).length) { const cov = !(project.meta && project.meta.cover === false) && CW.coverEligible(sl); const r = new CW.AnimRunner(stg, cov ? CW.withoutCover(sl) : sl, W0, H0); if (cov && sl !== slides[i]) r.finish(); else r.reset(k, false); } }, 'next-anim');
+            safe(() => { if (sl.type === 'free' && (sl.anim || []).length) { const cov = !(project.meta && project.meta.cover === false) && CW.coverEligible(sl); const r = new CW.AnimRunner(stg, cov ? CW.withoutCover(sl) : sl, W0, H0); if (cov && (sl !== slides[i] || full)) r.finish(); else r.reset(k, false); } }, 'next-anim');
             if (sl.type === 'flash') box.append(h('div', { class: 'pcomp' }, '🃏 闪卡 ' + (((sl.flash || {}).words || []).length || '')));
             if (sl.type === 'dialog') box.append(h('div', { class: 'pcomp' }, '💬 ' + ((sl.dialog || {}).title || '课文')));
         } catch (e) { console.warn('next', e); }
@@ -753,7 +757,7 @@
             const bx = $('#phint'); bx.innerHTML = '';
             const nx = slides[P.S + 1], lines = nx ? quizLinesOf(nx) : [];
             if (hintSent) bx.append(h('div', { class: 'pqt' }, '已发给全班：' + (hintSent.lines ? hintSent.lines.map(l => l.q).join(' / ') : hintSent.text)), h('button', { class: 'btn sm', onclick: () => sendHint(null) }, '收回，改回默认提示'));
-            else if (lines.length) bx.append(h('div', { class: 'pqt' }, '下一页的题目：'), lines.map((l, i) => h('div', { class: 'pqt' }, (i + 1) + '. ' + l.q + (l.opts.length ? '（' + l.opts.length + ' 个选项）' : ''))), h('button', { class: 'btn sm', title: '题目和选项会显示在学生底部条的提示气泡里，听课文时让他们知道要抓什么信息', onclick: () => sendHint({ lines: lines.map(l => ({ q: l.q })), slide: nx.id }) }, '把下一页的题目发给全班'));
+            else if (lines.length) bx.append(h('div', { class: 'pqt' }, '下一页的题目：'), ...lines.map((l, i) => h('div', { class: 'pqt' }, (i + 1) + '. ' + l.q + (l.opts.length ? '（' + l.opts.length + ' 个选项）' : ''))), h('button', { class: 'btn sm', title: '题目和选项会显示在学生底部条的提示气泡里，听课文时让他们知道要抓什么信息', onclick: () => sendHint({ lines: lines.map(l => ({ q: l.q })), slide: nx.id }) }, '把下一页的题目发给全班'));
             else bx.append(h('div', { class: 'pqt', style: { opacity: .7 } }, '下一页没有选择题。也可以自己写一句：'));
             const inp = h('input', { type: 'text', placeholder: '自定义提示，回车发送', style: { width: '100%', marginTop: '4px' } });
             inp.onkeydown = e => { if (e.key === 'Enter' && inp.value.trim()) sendHint({ text: inp.value.trim() }); };
@@ -762,7 +766,7 @@
         safe(() => {
             $('#ppos').textContent = (P.S + 1) + ' / ' + slides.length + '  ' + P.slideLabel(sl, P.S);
             $('#pstep').textContent = st && st.k != null && st.total ? '步骤 ' + st.k + ' / ' + st.total : (st && st.pos ? '闪卡 ' + st.pos + ' / ' + st.total : '');
-            const nt = $('#pnotes');
+            const nt = $('#pnotes'), nb = $('#pnotebtn'); if (nb) { nb.style.display = sl.notes && sl.notes.trim() ? '' : 'none'; nb.onclick = () => sendHint({ text: String(sl.notes || '').replace(/<[^>]*>/g, '').trim() }); }
             if (!nt.querySelector('textarea')) {
                 nt.innerHTML = sl.notes ? notesHtml(sl) : esc('（这一页没有备注，点这里可以写）');
                 nt.onclick = () => {
@@ -823,8 +827,9 @@
             ro.forEach(r => {
                 let mark = '';
                 if (qk.length && on.has(r.email)) mark = qk.every(q => respFor(sl.id, 'q:' + q).some(x => x.email === r.email)) ? '✓' : '…';
-                stu.append(h('div', { class: 'ps' + (on.has(r.email) ? '' : ' off') }, h('img', { src: P.avatarUrl(r.av), alt: '' }), h('span', null, r.name), mark ? h('i', null, mark) : null,
-                    h('div', { class: 'psc' }, h('b', null, '⭐' + scoreOf(r.email)), h('button', { title: '加 5 分', onclick: () => addScore(r.email, 5) }, '+5'), h('button', { title: '加 10 分', onclick: () => addScore(r.email, 10) }, '+10'))));
+                const me = r.email === selEmail();
+                stu.append(h('div', { class: 'ps' + (on.has(r.email) ? '' : ' off') + (me ? ' sel' : ''), title: '点一下选中，再点右上方的 +5 / +10 加分', onclick: () => { selStu = r.email; renderSide(); } }, h('img', { src: P.avatarUrl(r.av), alt: '' }), h('span', null, r.name), mark ? h('i', null, mark) : null,
+                    h('div', { class: 'psc' }, h('b', null, '⭐' + scoreOf(r.email)))));
             });
             const os = $('#pord'); os.innerHTML = '';
             os.append(h('label', { class: 'pchk' }, h('input', { type: 'checkbox', checked: ord.on, onchange: e => { ord.on = e.target.checked; publishOrd(); } }), ' 回答顺序自动换人（例句、闪卡、题目答完就换）'),
@@ -837,7 +842,9 @@
             $('#pasec').style.display = rows.length ? '' : 'none';
             rows.forEach(r => box.append(h('div', { class: 'par' }, h('img', { src: P.avatarUrl(avOf(r.email)), alt: '' }), h('b', null, nameOf(r.email)), h('span', { class: 'pk' }, keyLabel(r.key)), h('span', { class: 'pv' }, r.val))));
         }, 'answers');
-        const fd = flashDoc(), fb = isFlash() && !(fd && fd.querySelector('[data-a=ok]')) && !$('.jb'); ['sc-ok', 'sc-no'].forEach(id => { const b = $('#' + id); if (b) b.style.display = fb ? '' : 'none'; }); renderScore();
+        const fd = flashDoc(), fb = isFlash() && !(fd && fd.querySelector('[data-a=ok]')) && !$('.jb'); ['sc-ok', 'sc-no'].forEach(id => { const b = $('#' + id); if (b) b.style.display = 'none'; });
+        { let jb = $('#jbar'); const stg = $('#pstage'); if (fb && stg) { if (!jb) { jb = h('div', { id: 'jbar' }, h('button', { class: 'jok', title: '读对了：给当前同学加 5 分，并翻到下一张（Y）', onclick: flashRight }, '✔ 对 +5'), h('button', { class: 'jno', title: '读错了：翻面看拼音和意思（X）', onclick: flashWrong }, '✘ 错')); stg.append(jb); } } else if (jb) jb.remove(); }
+        renderScore();
         const rv = $('#prev-rv'); if (rv) rv.style.display = P.cur && P.cur.hasQuiz ? '' : 'none';
         const au = $('#pauto'); if (au) au.style.display = P.cur && P.cur.hasQuiz && live.ref ? '' : 'none';
     }
