@@ -120,7 +120,7 @@
         }
         return null;
     };
-    CW.coverEligible = slide => (slide.anim || []).some(e => e.para && e.cls === 'in');
+    CW.coverEligible = slide => slide.tag !== 'grammar' && (slide.anim || []).some(e => e.para && e.cls === 'in');
     CW.withoutCover = slide => Object.assign({}, slide, { anim: (slide.anim || []).filter(e => !(e.para && e.cls === 'in')) });
 
     CW.AnimRunner = class {

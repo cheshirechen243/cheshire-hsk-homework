@@ -134,22 +134,23 @@
         return (type ? '<span>Lục thư: ' + type + '</span>' : '') + (parts.length ? '<span class="bt">Bộ thủ: ' + CW.esc(parts.join('，')) + '</span>' : '');
     }
     // ---- the new-version stroke window: the assistant's v4 page, built at publish time (project.meta.strokeV4 = { tpl, seg: { word: data } }), shown in an iframe
-    const V4BRIDGE = "(function(){var ROLE='',applying=false;function send(m){m.sk=1;try{parent.postMessage(m,'*');}catch(e){}}function pth(el){var p=[];while(el&&el!==document.body&&el.parentNode){p.unshift(Array.prototype.indexOf.call(el.parentNode.children,el));el=el.parentNode;}return p.join('.');}function at(s){var el=document.body;if(!s)return el;var a=s.split('.');for(var i=0;i<a.length&&el;i++)el=el.children[+a[i]];return el;}document.addEventListener('click',function(e){if(applying||ROLE!=='teacher')return;send({k:'ev',e:{t:'c',p:pth(e.target)}});},true);document.addEventListener('keydown',function(e){if(ROLE==='mirror'){e.preventDefault();e.stopImmediatePropagation();}},true);window.addEventListener('message',function(e){var m=e.data;if(!m||!m.sk)return;if(m.k==='role'){ROLE=m.role;if(ROLE==='mirror')document.documentElement.style.pointerEvents='none';}else if(m.k==='apply'){applying=true;try{(m.ev||[]).forEach(function(v){var el=at(v.p);if(el)el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));});}finally{applying=false;}}});})();";
+    const V4BRIDGE = "(function(){var ROLE='',applying=false,down=null,lastT=0;function send(m){m.sk=1;try{parent.postMessage(m,'*');}catch(e){}}function pth(el){var p=[];while(el&&el!==document.body&&el.parentNode){p.unshift(Array.prototype.indexOf.call(el.parentNode.children,el));el=el.parentNode;}return p.join('.');}function at(s){var el=document.body;if(!s)return el;var a=s.split('.');for(var i=0;i<a.length&&el;i++)el=el.children[+a[i]];return el;}function rel(el,e){var r=el.getBoundingClientRect();return[Math.round((e.clientX-r.left)/(r.width||1)*1000)/1000,Math.round((e.clientY-r.top)/(r.height||1)*1000)/1000];}document.addEventListener('click',function(e){if(applying||ROLE!=='teacher')return;send({k:'ev',e:{t:'c',p:pth(e.target)}});},true);document.addEventListener('pointerdown',function(e){if(applying||ROLE!=='teacher')return;var sv=e.target.closest&&e.target.closest('svg,canvas');if(!sv)return;down=sv;var r=rel(sv,e);send({k:'ev',e:{t:'d',p:pth(sv),x:r[0],y:r[1]}});},true);document.addEventListener('pointermove',function(e){if(applying||ROLE!=='teacher'||!down)return;var n=Date.now();if(n-lastT<45)return;lastT=n;var r=rel(down,e);send({k:'ev',e:{t:'m',p:pth(down),x:r[0],y:r[1]}});},true);function up(e){if(applying||ROLE!=='teacher'||!down)return;var r=rel(down,e);send({k:'ev',e:{t:'u',p:pth(down),x:r[0],y:r[1]}});down=null;}document.addEventListener('pointerup',up,true);document.addEventListener('pointercancel',up,true);document.addEventListener('input',function(e){if(applying||ROLE!=='teacher')return;var t=e.target;if(t&&(t.tagName==='TEXTAREA'||t.tagName==='INPUT'))send({k:'ev',e:{t:'i',p:pth(t),v:t.value}});},true);document.addEventListener('keydown',function(e){if(ROLE==='mirror'){e.preventDefault();e.stopImmediatePropagation();}},true);function run(v){var el=at(v.p);if(!el)return;if(v.t==='c')el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));else if(v.t==='i'){el.value=v.v;el.dispatchEvent(new Event('input',{bubbles:true}));}else{var r=el.getBoundingClientRect(),o={bubbles:true,cancelable:true,pointerId:1,isPrimary:true,pointerType:'mouse',clientX:r.left+v.x*r.width,clientY:r.top+v.y*r.height,buttons:v.t==='u'?0:1};el.dispatchEvent(new PointerEvent(v.t==='d'?'pointerdown':v.t==='m'?'pointermove':'pointerup',o));}}window.addEventListener('message',function(e){var m=e.data;if(!m||!m.sk)return;if(m.k==='role'){ROLE=m.role;if(ROLE==='mirror')document.documentElement.style.pointerEvents='none';}else if(m.k==='apply'){applying=true;try{(m.ev||[]).forEach(function(v){try{run(v);}catch(x){}});}finally{applying=false;}}});})();";
     function openStrokeV4(word, startChar, remote) {
         const V = project.meta && project.meta.strokeV4; if (!V || !V.tpl || !V.seg || !V.seg[word.han]) return false;
-        let applied = 0, ready = false, evs = [], evn = 0;
+        let lastN = 0, ready = false, evs = [], evn = 0, seq = 0, postT = 0, postTm = null;
         const html = V.tpl.replace('/*SEG*/', () => V.seg[word.han]).replace(/<head[^>]*>/i, m => m + CW.fontCss() + CW.spkScript + '<script>' + V4BRIDGE + '</script>');
         const fr = h('iframe', { class: 'v4f', srcdoc: html });
         fr.style.cssText = 'width:1780px;height:990px;border:0;border-radius:28px;display:block;background:transparent';
         const role = MIRROR ? 'mirror' : STUDENT ? 'student' : 'teacher';
-        const flush = () => { if (!ready || applied >= evs.length) return; fr.contentWindow.postMessage({ sk: 1, k: 'apply', ev: evs.slice(applied) }, '*'); applied = evs.length; };
+        const flush = () => { if (!ready) return; const fresh = evs.filter(x => x.n > lastN); if (!fresh.length) return; lastN = fresh[fresh.length - 1].n; fr.contentWindow.postMessage({ sk: 1, k: 'apply', ev: fresh }, '*'); };
         fr.addEventListener('load', () => { ready = true; fr.contentWindow.postMessage({ sk: 1, k: 'role', role }, '*'); flush(); });
         const w0 = { han: word.han, py: word.py, hv: word.hv, vi: word.vi };
-        const onMsg = e => { const m = e.data; if (!m || !m.sk || e.source !== fr.contentWindow || m.k !== 'ev' || remote) return; evs.push(m.e); evn++; modalSync = { w: w0, c: startChar || Array.from(word.han)[0], ev: 'v4', evs: evs.slice(), n: evn }; post(); };
+        const onMsg = e => { const m = e.data; if (!m || !m.sk || e.source !== fr.contentWindow || m.k !== 'ev' || remote) return; m.e.n = ++seq; evs.push(m.e); if (evs.length > 1500) { const cut = evs.length - 600; evs = evs.filter((x, k) => x.t !== 'm' || k >= cut); } evn++; modalSync = { w: w0, c: startChar || Array.from(word.han)[0], ev: 'v4', evs: evs.slice(), n: evn };
+            if (m.e.t === 'm' || m.e.t === 'i') { const now = Date.now(); if (now - postT > 350) { postT = now; post(); } else { clearTimeout(postTm); postTm = setTimeout(() => { postT = Date.now(); post(); }, 360); } } else post(); };
         window.addEventListener('message', onMsg);
         openModal(h('div', { class: 'v4w' }, fr));
         modalKeys = () => false;
-        strokeCtl = { han: word.han, apply(m) { if (m.ev === 'v4' && m.evs && m.evs.length > evs.length) { evs = m.evs.slice(); flush(); } }, off() { window.removeEventListener('message', onMsg); } };
+        strokeCtl = { han: word.han, apply(m) { if (m.ev === 'v4' && m.evs) { evs = m.evs.slice(); flush(); } }, off() { clearTimeout(postTm); window.removeEventListener('message', onMsg); } };
         if (!remote) { modalSync = { w: w0, c: startChar || Array.from(word.han)[0], ev: 'load', n: ++evn }; post(); }
         return true;
     }
@@ -301,16 +302,18 @@
                     const cls = rv ? (op.ok ? 'ok' : (isMine ? 'bad' : '')) : 'mine'; if (!cls) return;
                     const r = place(h('div', { class: 'chring ' + cls }), b, 10); if (rv) r.append(h('i', { class: 'chbadge' }, op.ok ? '✔' : '✘')); overlay.append(r);
                 });
-                if (rv && !my) overlay.append(h('div', { class: 'chnote' }, '你还没有选答案 · Em chưa chọn'));
+                const nn = !!(rv && !my); if (CWP.chNote !== nn) { CWP.chNote = nn; CWP.emit('chnote'); }
             } else {
                 CH.items.forEach((it, i) => {
-                    const n = String(i + 1), my = mine[n], rv = CH.revealed(runner, it), b = { x: it.x - 8, y: it.y - 6, w: Math.max(it.w, 40) + 16, h: Math.max(it.h, 40) + 12 };
-                    if (rv) { if (my) overlay.append(place(h('div', { class: 'chmark ' + (my === it.letter ? 'ok' : 'bad') }, (my === it.letter ? '✔ ' : '✘ ') + my), { x: it.x + it.w + 4, y: it.y - 2, w: 70, h: 40 }, 0)); return; }
+                    const n = String(i + 1), my = mine[n], rv = CH.revealed(runner, it), SZ = 46, cx = it.x + it.w / 2, cy = it.y + it.h / 2, b = { x: cx - SZ / 2, y: cy - SZ / 2, w: SZ, h: SZ };
+                    const eo = stage.querySelector('[data-id="' + it.id + '"]');          // the letter box of the page: one size, letter in the middle of the white square
+                    if (eo) { eo.style.left = b.x + 'px'; eo.style.top = b.y + 'px'; eo.style.width = SZ + 'px'; eo.style.height = SZ + 'px'; eo.style.display = 'flex'; eo.style.alignItems = 'center'; eo.style.justifyContent = 'center'; eo.style.background = '#fff'; eo.style.borderRadius = '10px'; eo.style.textAlign = 'center'; Array.from(eo.querySelectorAll('p')).forEach(p => { p.style.margin = '0'; p.style.textAlign = 'center'; p.style.textIndent = '0'; }); }
+                    if (rv) { if (my) overlay.append(place(h('div', { class: 'chmark ' + (my === it.letter ? 'ok' : 'bad') }, (my === it.letter ? '✔' : '✘') + ' ' + my), { x: b.x + SZ + 6, y: b.y, w: 90, h: SZ }, 0)); return; }
                     const sp = place(h('button', { class: 'chspot' + (my ? ' has' : '') }, my || '？'), b, 0);
                     sp.onclick = ev => {
                         ev.stopPropagation(); closeP();
                         pop = h('div', { class: 'chpop' }, CH.letters.map(L => h('button', { class: L === my ? 'on' : '', onclick: e2 => { e2.stopPropagation(); mine[n] = L; chSave(); send(n, L); draw(); } }, L)));
-                        pop.style.left = Math.max(4, Math.min(b.x - 20, 1280 - 330)) + 'px'; pop.style.top = (b.y + b.h + 4) + 'px'; overlay.append(pop);
+                        pop.style.left = Math.max(4, Math.min(b.x - 20, 1280 - 440)) + 'px'; pop.style.top = (b.y + b.h + 6) + 'px'; overlay.append(pop);
                     };
                     overlay.append(sp);
                 });
@@ -351,6 +354,8 @@
                 const ps = tx ? Array.from(tx.children).filter(c => c.tagName === 'P').slice(e.para[0], e.para[1] + 1) : [];
                 if (ps.length) groups.push({ ps, open: false });
             });
+            const boxes = new Set(); groups.forEach(g => { const tx = g.ps[0] && g.ps[0].parentNode; if (tx) boxes.add(tx); });          // the lines without an effect start uncovered, but a click can cover them too
+            boxes.forEach(tx => Array.from(tx.children).filter(c => c.tagName === 'P' && c.textContent.trim() && !groups.some(g => g.ps.includes(c))).forEach(c => groups.push({ ps: [c], open: true, extra: true })));
             paint(); setTimeout(paint, 250); if (document.fonts && document.fonts.ready) document.fonts.ready.then(paint);
             groups.forEach(g => g.ps.forEach(p => p.addEventListener('click', ev => { if (STUDENT && !sel) return; ev.stopPropagation(); g.open = !g.open; paint(); if (ROLE === 'teacher') post(); })));
         }
@@ -485,16 +490,16 @@
             scrollBy(dir) { const w = stage._scwin; if (!w || w.scrollHeight <= w.clientHeight + 2) return false; w.scrollBy({ top: dir * 160, behavior: 'smooth' }); return true; },
             quizReveal(data) { if (data === undefined && CWP.quizData) { data = CWP.quizData(slide); CWP.rvd = data; } revealNow(data); }, hasQuiz: slide.objects.some(o => o.quiz), slide,
             reset() { const had = stage.dataset.revealed; delete stage.dataset.revealed; CWP.rvd = null; $$('.qframe', stage).forEach(x => x.remove()); $$('.cz', stage).forEach(x => { if (x._raw) x.textContent = x._raw; x.classList.remove('ok', 'bad', 'sel'); }); if (had && ROLE === 'teacher') post(); },
-            destroy() { clearInterval(chTimer); closePop(); if (CZ.rv && CZ.rv.slide === slide.id) CZ.rv = null; $$('audio,video', holder).forEach(m => m.pause()); hideBar(); videoSync = null; },
+            destroy() { if (CWP.chNote) { CWP.chNote = false; CWP.emit('chnote'); } clearInterval(chTimer); closePop(); if (CZ.rv && CZ.rv.slide === slide.id) CZ.rv = null; $$('audio,video', holder).forEach(m => m.pause()); hideBar(); videoSync = null; },
             next() { const g = groups.find(x => !x.open); if (g) { g.open = true; paint(); return true; } return runner.next(); },
-            prev() { const g = groups.slice().reverse().find(x => x.open); if (g) { g.open = false; paint(); return true; } return runner.prev(); },
+            prev() { const g = groups.slice().reverse().find(x => x.open && !x.extra); if (g) { g.open = false; paint(); return true; } return runner.prev(); },
             finish() { groups.forEach(g => { g.open = true; }); paint(); runner.finish(); },
             state: () => { const w = stage._scwin; return { cv: groups.map(g => g.open ? 1 : 0), k: runner.k, tr: runner.fired.slice(), total: runner.total, rv: !!stage.dataset.revealed, sc: w && w.scrollHeight > w.clientHeight ? +(w.scrollTop / (w.scrollHeight - w.clientHeight)).toFixed(4) : null }; },
         };
     }
 
     // ---- audio bar (slides up from the bottom, can be collapsed)
-    let barAudio = null, barEl = null;
+    let barAudio = null, barEl = null, barHid = false;
     function toggleAudio(a, icon, id) {
         if (!a) return;
         showBar(a, icon, id);
@@ -502,17 +507,19 @@
     }
     function ensureBar() {
         if (barEl) return barEl;
-        const play = h('button', { class: 'play' }, '▶');
+        const PLAY = '<svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M7 4.5v15l13-7.5z" fill="currentColor"/></svg>', PAUSE = '<svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z" fill="currentColor"/></svg>';
+        const play = h('button', { class: 'play' }); play.innerHTML = PLAY;
         const range = h('input', { type: 'range', min: 0, max: 1000, value: 0 });
         const t1 = h('span', null, '0:00'), t2 = h('span', null, '0:00');
-        const speed = h('select', null, [0.75, 0.9, 1, 1.15].map(v => h('option', { value: v, selected: v === 1 }, v + '×')));
+        const SP = [0.75, 0.9, 1, 1.15]; let spi = 2;
+        const speed = h('button', { class: 'btn sm spd', title: '播放速度' }, '1×'); Object.defineProperty(speed, 'value', { get: () => SP[spi], set: v => { const k = SP.indexOf(+v); if (k >= 0) { spi = k; speed.textContent = SP[k] + '×'; } } });
         barEl = h('div', { class: 'pbar' }, play, h('div', { class: 'bar' }, range, h('div', { class: 'tm' }, t1, t2)), speed,
-            h('button', { class: 'btn sm', onclick: () => { if (barAudio) { barAudio.currentTime = 0; barAudio.play(); } } }, '↺'),
-            h('button', { class: 'btn sm', title: '收起播放条', onclick: () => barEl.classList.remove('show') }, '⌄'));
-        barEl._ = { play, range, t1, t2, speed };
+            h('button', { class: 'btn sm rpl', title: '从头播放', onclick: () => { if (barAudio) { barAudio.currentTime = 0; barAudio.play(); } } }, '⟲'),
+            h('button', { class: 'btn sm hid', title: '收起播放条', onclick: () => { barEl.classList.remove('show'); barHid = true; audioPost(true); } }, '⌄'));
+        barEl._ = { play, range, t1, t2, speed, PLAY, PAUSE };
         play.onclick = () => { if (barAudio) { barAudio.paused ? barAudio.play() : barAudio.pause(); } };
         range.oninput = () => { if (barAudio && barAudio.duration) barAudio.currentTime = barAudio.duration * range.value / 1000; };
-        speed.onchange = () => { if (barAudio) { barAudio.playbackRate = +speed.value; audioPost(true); } };
+        speed.onclick = () => { spi = (spi + 1) % SP.length; speed.textContent = SP[spi] + '×'; if (barAudio) { barAudio.playbackRate = SP[spi]; audioPost(true); } };
         $('#app').append(barEl);
         return barEl;
     }
@@ -521,10 +528,10 @@
     function audioPost(force) {
         if (!barAudio) return;
         const now = Date.now(); if (!force && now - lastAuPost < 2000) return; lastAuPost = now;
-        audioSync = { id: barAudioId, p: !barAudio.paused, t: +barAudio.currentTime.toFixed(2), r: barAudio.playbackRate, ts: now }; post();
+        audioSync = { id: barAudioId, p: !barAudio.paused, t: +barAudio.currentTime.toFixed(2), r: barAudio.playbackRate, ts: now, hid: barHid ? 1 : 0 }; post();
     }
-    function showBar(a, icon, id) {
-        const b = ensureBar();
+    function showBar(a, icon, id, hid) {
+        const b = ensureBar(); if (hid === undefined) barHid = false; else barHid = !!hid;
         barAudioId = id || barAudioId;
         b._.play.style.backgroundImage = icon ? 'url("' + icon + '")' : '';
         b._.play.classList.toggle('ico', !!icon);
@@ -533,11 +540,11 @@
             barAudio = a;
             a.ontimeupdate = () => { b._.range.value = a.duration ? a.currentTime / a.duration * 1000 : 0; b._.t1.textContent = fmt(a.currentTime); b._.t2.textContent = fmt(a.duration); if (!a.paused) audioPost(false); };
             a.onseeked = () => audioPost(true);
-            a.onplay = () => { b._.play.textContent = '⏸'; b._.play.classList.add('playing'); audioPost(true); };
-            a.onpause = () => { b._.play.textContent = '▶'; b._.play.classList.remove('playing'); audioPost(true); };
+            a.onplay = () => { b._.play.innerHTML = b._.PAUSE; b._.play.classList.add('playing'); audioPost(true); };
+            a.onpause = () => { b._.play.innerHTML = b._.PLAY; b._.play.classList.remove('playing'); audioPost(true); };
             a.onloadedmetadata = () => { b._.t2.textContent = fmt(a.duration); };
         }
-        requestAnimationFrame(() => b.classList.add('show'));
+        requestAnimationFrame(() => b.classList.toggle('show', !barHid));
     }
     function hideBar() { if (barEl) barEl.classList.remove('show'); if (barAudio) { barAudio.onpause = null; barAudio.pause(); barAudio = null; } audioSync = null; }
     function applyVideo(vd) {
@@ -555,7 +562,7 @@
     function applyAudio(au) {
         if (!au) { if (barAudio) hideBar(); return; }
         const a = $('.o[data-id="' + au.id + '"] audio'); if (!a) return;
-        showBar(a, '', au.id);
+        showBar(a, '', au.id, au.hid);
         const go = () => {
             const want = au.p ? au.t + Math.max(0, Math.min(5, (Date.now() - au.ts) / 1000)) * (au.r || 1) : au.t;
             if (Math.abs(a.currentTime - want) > 1.2) { try { a.currentTime = want; } catch (e) { /* ignore */ } }
@@ -823,10 +830,11 @@
     function applyScale() {
         const app = $('#app'), box = $('#appbox'); if (!app) return;
         if (PRES) { const ps = $('#pstage'); if (ps) { const w = ps.clientWidth, hh = ps.clientHeight, s = Math.min(w / APP_W, hh / APP_H); box.style.width = w + 'px'; box.style.height = hh + 'px'; app.style.transform = 'translate(' + (w - APP_W * s) / 2 + 'px,' + (hh - APP_H * s) / 2 + 'px) scale(' + s + ')'; app.dataset.scale = s; return; } }
+        const AH = STUDENT && !embed ? APP_H + 70 : APP_H;          // students: the bar is its own 70px strip under the 1920x1080 picture
         const fs = isFullScreen();
         document.body.classList.toggle('fs', fs);
-        if (fs) { const s = Math.min(innerWidth / APP_W, innerHeight / APP_H); box.style.width = innerWidth + 'px'; box.style.height = innerHeight + 'px'; app.style.transform = 'translate(' + (innerWidth - APP_W * s) / 2 + 'px,' + (innerHeight - APP_H * s) / 2 + 'px) scale(' + s + ')'; }
-        else { const s = document.documentElement.clientWidth / APP_W; box.style.width = APP_W * s + 'px'; box.style.height = APP_H * s + 'px'; app.style.transform = 'scale(' + s + ')'; }
+        if (fs) { const s = Math.min(innerWidth / APP_W, innerHeight / AH); box.style.width = innerWidth + 'px'; box.style.height = innerHeight + 'px'; app.style.transform = 'translate(' + (innerWidth - APP_W * s) / 2 + 'px,' + (innerHeight - AH * s) / 2 + 'px) scale(' + s + ')'; }
+        else { const s = document.documentElement.clientWidth / APP_W; box.style.width = APP_W * s + 'px'; box.style.height = AH * s + 'px'; app.style.transform = 'scale(' + s + ')'; }
     }
 
     // ------------------------------------------------------------ teacher view
@@ -1013,8 +1021,10 @@
         if (embed) document.body.classList.add('embed');
         applyScale(); addEventListener('resize', applyScale); document.addEventListener('fullscreenchange', applyScale);
         buildOutline();
-        $('#prev').onclick = () => (cur && cur.sectionNav ? goTo(S.i - 1) : prev());
-        $('#next').onclick = () => (cur && cur.sectionNav ? goTo(S.i + 1) : next());
+        $('#prev').onclick = () => (ROLE === 'teacher' || (cur && cur.sectionNav) ? goTo(S.i - 1) : prev());
+        $('#next').onclick = () => (ROLE === 'teacher' || (cur && cur.sectionNav) ? goTo(S.i + 1) : next());
+        CW.spkWatch(document.body);
+        if (ROLE === 'teacher') { $('#prev').title = '上一页'; $('#next').title = '下一页（直接换页，不用点完动画和挡条）'; }
         $('#bTop').onclick = () => setTopHidden(true); $('#topShow').onclick = () => setTopHidden(false); setTopHidden(store.get('hideTop', false));
         $('#bOutline').onclick = toggleOutline; $('#bTeacher').onclick = () => { const u = new URL(location.href); u.searchParams.set('presenter', '1'); window.open(u.href, 'cw_presenter'); }; $('#bHelp').onclick = openHelp;
         $('#bFull').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); };

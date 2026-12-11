@@ -195,7 +195,7 @@
         (qState.list || []).forEach(x => qa.append(h('div', { class: 'qc' }, h('img', { src: P.avatarUrl(x.av), alt: '' }), h('div', null, h('b', null, x.name), h('span', null, x.val)))));
     }
     function recallQ() { activeQ = null; sendUi({ q: null, qa: [] }); renderSide(); }
-    P.on('ui', applyUi); P.on('live', () => renderScore());
+    P.on('chnote', () => { if (STUDENT) paintBar(); }); P.on('ui', applyUi); P.on('live', () => renderScore());
     P.on('msg', m => {
         if (m.t === 'ui') applyUi(m.patch);
         else if (m.t === 'ink') { ink[m.key] = m.strokes || []; if (inkKey() === m.key) redraw(); }
@@ -340,7 +340,7 @@
     }
     function tickCd() {
         const left = cd ? Math.max(0, Math.ceil((cd.end - Date.now()) / 1000)) : null;
-        const sv = $('#scdv'); if (sv) { if (cd) { sv.style.visibility = 'visible'; sv.textContent = left > 0 ? '⏱ ' + fmtT(left) : '⏰ 时间到！'; sv.className = left <= 0 ? 'end' : left <= 10 ? 'low' : ''; } else { sv.style.visibility = 'hidden'; sv.textContent = ''; } }
+        const sv = $('#scdv'); if (sv) { if (cd) { sv.style.visibility = 'visible'; sv.textContent = left > 0 ? '⏱ ' + fmtT(left) : '⏰ 时间到！'; sv.className = left <= 0 ? 'end' : left <= 10 ? 'low' : ''; } else { sv.style.visibility = 'visible'; sv.textContent = '⏱ 0:00'; sv.className = 'idle'; } }
         const ph = $('#pcdshow'); if (ph) ph.textContent = cd ? (left > 0 ? '剩余 ' + fmtT(left) : '时间到！') : '';
         if (cd && left === 0 && !cd.done) { cd.done = true; cd.clearAt = Date.now() + 6000; if (STUDENT || PRES) beep(); }
         if (cd && cd.clearAt && Date.now() > cd.clearAt) { cd = null; tickCd(); }
@@ -366,7 +366,8 @@
         else if (hintView && ((hintView.lines && hintView.lines.length) || hintView.text)) {
             key = 'hint' + (hintView.id || '');
             html = hintView.lines && hintView.lines.length ? hintView.lines.map((l, i) => '<div class="hq"><b>' + (i + 1) + '. ' + esc(l.q) + '</b>' + (l.opts && l.opts.length ? '<div class="ho">' + l.opts.map((x, k) => '<span>' + String.fromCharCode(65 + k) + '. ' + esc(x) + '</span>').join('') + '</div>' : '') + '</div>').join('') : esc(hintView.text);
-        } else { key = 'def'; html = esc((project.meta && project.meta.bubble) || ('NEW HSK' + LVL + ' COURSE - 沉鱼汉语')); }
+        } else if (P.chNote) { key = 'note'; html = '你还没有选答案 · Em chưa chọn'; }
+        else { key = 'def'; html = esc((project.meta && project.meta.bubble) || ('NEW HSK' + LVL + ' COURSE - 沉鱼汉语')); }
         if (bub.dataset.k !== key) { bub.dataset.k = key; bub.className = key.replace(/\d+$/, ''); bub.innerHTML = html; }
         tickCd();
     }
@@ -657,7 +658,7 @@
             h('section', null, h('h4', null, '下一步'), h('div', { id: 'pnext' }), h('div', { id: 'pnextl' })),
             h('section', { id: 'pcdsec' }, h('h4', null, '⏱ 倒计时（学生底部条同步计时）'), h('div', { id: 'pcd' })),
             h('section', { id: 'phsec' }, h('h4', null, '💬 学生的提示气泡'), h('div', { id: 'phint' })),
-            h('section', null, h('h4', { class: 'rowh' }, h('span', null, '备注（点一下可以改）'), h('button', { class: 'btn sm', id: 'pnotebtn', title: '把这一页的备注原文发到学生底部条的提示气泡', onclick: () => { } }, '💬 发到学生气泡')), h('div', { id: 'pnotes' })),
+            h('section', null, h('h4', { class: 'rowh' }, h('span', null, '备注（点一下可以改）'), h('button', { class: 'btn sm', id: 'pnotebtn', title: '把备注里以问号结尾的问句（和下面“提问”里的一样）发到学生底部条的提示气泡', onclick: () => { } }, '💬 问句发到学生气泡')), h('div', { id: 'pnotes' })),
             h('section', { id: 'pqsec' }, h('h4', null, '提问（点“发给全班”让学生打字回答）'), h('div', { id: 'pq' })),
             h('section', { id: 'pmsec' }, h('h4', null, '本页回答方式'), h('div', { id: 'pmode' })),
             h('section', null, h('h4', { class: 'rowh' }, h('span', { id: 'pstuh' }, '学生'), h('span', { id: 'pstuadd' }, h('button', { title: '给框住的同学加 5 分', onclick: () => addScore(selEmail(), 5) }, '+5'), h('button', { title: '给框住的同学加 10 分', onclick: () => addScore(selEmail(), 10) }, '+10'))), h('div', { id: 'pstu' }), h('div', { id: 'pord' })),
@@ -750,6 +751,11 @@
         safe(() => {
             const bx = $('#pcd'); bx.innerHTML = '';
             [30, 60, 90].forEach(s => bx.append(h('button', { class: 'btn sm', onclick: () => { const c = { id: Date.now(), sec: s }; cdSet(c); sendUi({ cd: c }); } }, s + ' 秒')));
+            const keep = $('#pcdin') ? $('#pcdin').value : (window._cdIn || '');
+            const cin = h('input', { id: 'pcdin', type: 'number', min: 5, max: 3600, placeholder: '秒', title: '自定义时间（秒），回车开始', style: { width: '4.2rem' } }); cin.value = keep; cin.oninput = () => { window._cdIn = cin.value; };
+            const go = () => { const s = Math.round(+cin.value); if (s >= 3 && s <= 7200) { const c = { id: Date.now(), sec: s }; cdSet(c); sendUi({ cd: c }); } };
+            cin.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); }; cin.onkeyup = e => e.stopPropagation();
+            bx.append(cin, h('button', { class: 'btn sm', title: '按左边输入的秒数开始', onclick: go }, '开始'));
             bx.append(h('button', { class: 'btn sm', onclick: () => { cdSet(null); sendUi({ cd: null }); } }, '停止'), h('span', { id: 'pcdshow' }));
             tickCd();
         }, 'cd');
@@ -766,7 +772,7 @@
         safe(() => {
             $('#ppos').textContent = (P.S + 1) + ' / ' + slides.length + '  ' + P.slideLabel(sl, P.S);
             $('#pstep').textContent = st && st.k != null && st.total ? '步骤 ' + st.k + ' / ' + st.total : (st && st.pos ? '闪卡 ' + st.pos + ' / ' + st.total : '');
-            const nt = $('#pnotes'), nb = $('#pnotebtn'); if (nb) { nb.style.display = sl.notes && sl.notes.trim() ? '' : 'none'; nb.onclick = () => sendHint({ text: String(sl.notes || '').replace(/<[^>]*>/g, '').trim() }); }
+            const nt = $('#pnotes'), nb = $('#pnotebtn'); if (nb) { const nq = questionsOf(sl); nb.style.display = nq.length ? '' : 'none'; nb.onclick = () => sendHint({ lines: nq.map(q => ({ q: q.text })) }); }
             if (!nt.querySelector('textarea')) {
                 nt.innerHTML = sl.notes ? notesHtml(sl) : esc('（这一页没有备注，点这里可以写）');
                 nt.onclick = () => {

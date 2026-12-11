@@ -497,3 +497,13 @@ body.student:not(.mirror) #modal-root .v4w{pointer-events:auto}
 .chmark{position:absolute;font:700 30px/40px sans-serif;white-space:nowrap}.chmark.ok{color:#2e9b57}.chmark.bad{color:#d4503c}
 .chpop{position:absolute;pointer-events:auto;display:flex;gap:6px;background:#fff;border:3px solid #2f6fb0;border-radius:18px;padding:8px;box-shadow:0 6px 18px rgba(0,0,0,.35);z-index:5}
 .chpop button{width:44px;height:44px;border-radius:50%;border:2px solid #2f6fb0;background:#fff;color:#2f6fb0;font:700 26px/1 sans-serif;cursor:pointer}.chpop button.on,.chpop button:hover{background:#2f6fb0;color:#fff}
+
+.chmark{display:flex;align-items:center;font:800 32px/1 'Calibri','Segoe UI',sans-serif;-webkit-text-stroke:0;paint-order:stroke fill;text-shadow:-3px 0 #fff,3px 0 #fff,0 -3px #fff,0 3px #fff,-2px -2px #fff,2px 2px #fff,-2px 2px #fff,2px -2px #fff,0 2px 6px rgba(0,0,0,.25)}
+.chspot{border-radius:10px !important;border:4px solid #432B20 !important;background:#fff !important;color:#432B20 !important;font:800 28px/1 'Calibri','Segoe UI',sans-serif !important}
+.chspot.has{background:#B8501C !important;color:#fff !important;border-color:#8a3a12 !important}
+.chpop{gap:10px !important;padding:10px !important;border-radius:16px !important;border:3px solid #432B20 !important}
+.chpop button{width:56px !important;height:56px !important;border-radius:12px !important;border:3px solid #432B20 !important;color:#432B20 !important;font:800 28px/1 'Calibri','Segoe UI',sans-serif !important}
+.chpop button.on,.chpop button:hover{background:#B8501C !important;color:#fff !important;border-color:#8a3a12 !important}
+.chring .chbadge{box-shadow:0 0 0 4px #fff,0 2px 6px rgba(0,0,0,.3)}
+.pbar .play svg{display:block;margin:auto}.pbar .play{display:flex;align-items:center;justify-content:center;padding:0}
+.pbar .btn.sm{font-family:'Calibri','Segoe UI',sans-serif;font-weight:800;min-width:2.6rem}
