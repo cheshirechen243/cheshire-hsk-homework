@@ -11,7 +11,7 @@
       const cl = (c, w) => `<div class="cloud ${c}" style="width:${w}px"><svg viewBox="0 0 100 50"><ellipse cx="30" cy="35" rx="22" ry="15" fill="#fff"/><ellipse cx="55" cy="28" rx="26" ry="20" fill="#fff"/><ellipse cx="78" cy="36" rx="18" ry="14" fill="#fff"/></svg></div>`;
       document.body.insertAdjacentHTML('afterbegin', cl('c1', 150) + cl('c2', 110) + cl('c3', 86));
     }
-    if (!opts.noBanner) { const w = $('div', 'banner-wrap'); const b = $('img', 'banner'); b.src = S.root + 'img/banner.jpg'; b.alt = C.siteName; w.appendChild(b); shell.appendChild(w); }
+    if (!opts.noBanner) { const w = $('div', 'banner-wrap'); const b = $('img', 'banner'); b.src = S.root + 'img/banner.jpg'; b.alt = C.siteName; w.style.cursor = 'pointer'; w.title = '回主页 · Về trang chủ'; w.onclick = () => { location.href = S.root + 'index.html'; }; w.appendChild(b); shell.appendChild(w); }
     if (S.isDemo) shell.appendChild($('div', 'demo-tag', '🧪 演示模式:数据只保存在这台电脑的浏览器里。正式使用请按 SETUP.md 连接 Firebase。<br><span class="vi">Chế độ thử nghiệm: dữ liệu chỉ lưu trên trình duyệt này.</span>'));
     const main = $('div', 'main'); shell.appendChild(main);
     const foot = $('div', 'footer', `沉鱼汉语 NEW HSK 3.0 COURSE · <a href="${C.contact.messenger}" target="_blank" rel="noopener">Messenger</a> · Zalo ${C.contact.zalo} · ${C.contact.email}`);
