@@ -82,7 +82,7 @@
     // ------------------------------------------------------------ modals (viewport sized, outside the scaled app)
     let modalKeys = null;
     let modalSync = null, audioSync = null, videoSync = null, strokeCtl = null;      // what the teacher shows (stroke window, audio bar) -> sent to the students
-    function closeModal() { const r = $('#modal-root'); const v = r.firstElementChild; if (v && v._close) v._close(); r.innerHTML = ''; modalKeys = null; strokeCtl = null; if (modalSync) { modalSync = null; post(); } }
+    function closeModal() { const r = $('#modal-root'); const v = r.firstElementChild; if (v && v._close) v._close(); r.innerHTML = ''; modalKeys = null; if (strokeCtl && strokeCtl.off) strokeCtl.off(); strokeCtl = null; if (modalSync) { modalSync = null; post(); } }
     function openModal(content) {
         const root = $('#modal-root');
         root.innerHTML = '';
@@ -133,7 +133,28 @@
         parts = parts.filter(Boolean);
         return (type ? '<span>Lục thư: ' + type + '</span>' : '') + (parts.length ? '<span class="bt">Bộ thủ: ' + CW.esc(parts.join('，')) + '</span>' : '');
     }
+    // ---- the new-version stroke window: the assistant's v4 page, built at publish time (project.meta.strokeV4 = { tpl, seg: { word: data } }), shown in an iframe
+    const V4BRIDGE = "(function(){var ROLE='',applying=false;function send(m){m.sk=1;try{parent.postMessage(m,'*');}catch(e){}}function pth(el){var p=[];while(el&&el!==document.body&&el.parentNode){p.unshift(Array.prototype.indexOf.call(el.parentNode.children,el));el=el.parentNode;}return p.join('.');}function at(s){var el=document.body;if(!s)return el;var a=s.split('.');for(var i=0;i<a.length&&el;i++)el=el.children[+a[i]];return el;}document.addEventListener('click',function(e){if(applying||ROLE!=='teacher')return;send({k:'ev',e:{t:'c',p:pth(e.target)}});},true);document.addEventListener('keydown',function(e){if(ROLE==='mirror'){e.preventDefault();e.stopImmediatePropagation();}},true);window.addEventListener('message',function(e){var m=e.data;if(!m||!m.sk)return;if(m.k==='role'){ROLE=m.role;if(ROLE==='mirror')document.documentElement.style.pointerEvents='none';}else if(m.k==='apply'){applying=true;try{(m.ev||[]).forEach(function(v){var el=at(v.p);if(el)el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));});}finally{applying=false;}}});})();";
+    function openStrokeV4(word, startChar, remote) {
+        const V = project.meta && project.meta.strokeV4; if (!V || !V.tpl || !V.seg || !V.seg[word.han]) return false;
+        let applied = 0, ready = false, evs = [], evn = 0;
+        const html = V.tpl.replace('/*SEG*/', () => V.seg[word.han]).replace(/<head[^>]*>/i, m => m + '<script>' + V4BRIDGE + '</script>');
+        const fr = h('iframe', { class: 'v4f', srcdoc: html });
+        fr.style.cssText = 'width:1780px;height:990px;border:0;border-radius:28px;display:block;background:transparent';
+        const role = MIRROR ? 'mirror' : STUDENT ? 'student' : 'teacher';
+        const flush = () => { if (!ready || applied >= evs.length) return; fr.contentWindow.postMessage({ sk: 1, k: 'apply', ev: evs.slice(applied) }, '*'); applied = evs.length; };
+        fr.addEventListener('load', () => { ready = true; fr.contentWindow.postMessage({ sk: 1, k: 'role', role }, '*'); flush(); });
+        const w0 = { han: word.han, py: word.py, hv: word.hv, vi: word.vi };
+        const onMsg = e => { const m = e.data; if (!m || !m.sk || e.source !== fr.contentWindow || m.k !== 'ev' || remote) return; evs.push(m.e); evn++; modalSync = { w: w0, c: startChar || Array.from(word.han)[0], ev: 'v4', evs: evs.slice(), n: evn }; post(); };
+        window.addEventListener('message', onMsg);
+        openModal(h('div', { class: 'v4w' }, fr));
+        modalKeys = () => false;
+        strokeCtl = { han: word.han, apply(m) { if (m.ev === 'v4' && m.evs && m.evs.length > evs.length) { evs = m.evs.slice(); flush(); } }, off() { window.removeEventListener('message', onMsg); } };
+        if (!remote) { modalSync = { w: w0, c: startChar || Array.from(word.han)[0], ev: 'load', n: ++evn }; post(); }
+        return true;
+    }
     function openStroke(word, startChar, remote) {
+        if (openStrokeV4(word, startChar, remote)) return;
         if (!window.HanziWriter) { if (!remote) alert('笔顺组件未加载'); return; }
         const chars = Array.from(word.han || '').filter(CW.isCJK);
         if (!chars.length) return;
@@ -229,6 +250,25 @@
 
     // ------------------------------------------------------------ slides
     const slides = project.slides;
+    const COVER = !(project.meta && project.meta.cover === false);
+    // the cover over a hidden line: hand-scribbled pencil / crayon strokes in the colours of the courseware
+    const PEN = (() => { const t = (project.meta && project.meta.theme) || {}, ok = c => /^#[0-9a-f]{6}$/i.test(c || ''); const a = [t.btn, t.ink, t.on, t.accent].filter(ok); return a.length ? a : ['#8a5a3a', '#3b5f8a', '#a8483a']; })();
+    function scribbleUri(w, hh, color, seed) {          // a dry-brush / chalk bar with ragged ends, just as wide as the text
+        let s = (seed * 7919 + 17) % 233280; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280, j = a => (rnd() - .5) * 2 * a;
+        const bar = (y0, y1, x0, x1, jag) => {
+            const n = Math.max(6, Math.round((x1 - x0) / 26)); let top = [], bot = [];
+            for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n; top.push([x, y0 + j(hh * .035)]); bot.push([x, y1 + j(hh * .035)]); }
+            const ends = (x, dir) => { const pts = []; for (let k = 0; k < 6; k++) pts.push([x + dir * Math.abs(j(jag)) * (k % 2 ? 1.4 : .5), y0 + (y1 - y0) * (k + .5) / 6]); return pts; };
+            const poly = top.concat(ends(x1, 1)).concat(bot.reverse()).concat(ends(x0, -1).reverse());
+            return '<polygon points="' + poly.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ') + '"/>';
+        };
+        const m = hh * .22, W = w;
+        const shapes = '<g fill="' + color + '" fill-opacity=".93">' + bar(hh * .12, hh * .88, m, W - m, hh * .3) + '</g><g fill="' + color + '" fill-opacity=".55">' + bar(hh * .02, hh * .2, m + W * .04, W * .8, hh * .22) + bar(hh * .8, hh * .98, W * .1, W - m * .6, hh * .22) + '</g>';
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + hh + '" viewBox="0 0 ' + w + ' ' + hh + '"><defs><filter id="b" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.5" numOctaves="2" seed="' + (seed % 90 + 1) + '" result="n"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 5.5 0 0 0 -1.35" result="m"/><feComposite in="SourceGraphic" in2="m" operator="in" result="c"/><feTurbulence type="fractalNoise" baseFrequency=".5" numOctaves="2" seed="' + (seed % 50 + 3) + '" result="d"/><feDisplacementMap in="c" in2="d" scale="' + (hh * .08).toFixed(1) + '"/></filter></defs><g filter="url(#b)">' + shapes + '</g></svg>';
+        return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+    }
+    ((project.meta && project.meta.selfClick) || []).forEach(n => { if (slides[n - 1]) slides[n - 1].selfClick = true; });
+    slides.forEach(s => { if ((s.trig || []).length) s.selfClick = true; });          // choose-the-answer pages: the students click for themselves
     function slideLabel(s, i) {
         if (s.name) return s.name;
         for (const o of s.objects || []) if (o.kind === 'box' && o.html) { const t = o.html.replace(/<[^>]+>/g, '').replace(/&#8203;|&nbsp;|​/g, '').trim(); if (t) return t.slice(0, 24); }
@@ -247,8 +287,27 @@
         const holder = h('div', { class: 'slideview' + (opts && opts.overlay ? ' overlay' : '') }, stage);
         setTimeout(() => { $$('img[data-once]', stage).forEach(im => CW.playOnce(im)); CW.runFx(stage); }, 0);          // the cover animation starts now (and again whenever this page is shown again)
         if (slide.sound && !embed && !MIRROR && !(opts && opts.overlay)) { try { const a = new Audio(resolve(slide.sound)); a.play().catch(() => { /* the browser wants a click first */ }); } catch (e) { /* no sound */ } }          // the sound of the PowerPoint slide transition
-        const runner = new CW.AnimRunner(stage, slide, W, H);
-        runner.resolve = resolve; runner.live = !STUDENT; runner.onFire = () => { if (ROLE === 'teacher') post(); };          // click-triggered effects: the teacher's click goes to the students, who only watch
+        const cover = COVER && CW.coverEligible(slide), sel = STUDENT && !MIRROR && !!slide.selfClick;
+        const runner = new CW.AnimRunner(stage, cover ? CW.withoutCover(slide) : slide, W, H);
+        const groups = [];
+        const textBox = p => { const rg = document.createRange(); rg.selectNodeContents(p); const rr = rg.getBoundingClientRect(), pr = p.getBoundingClientRect(), k = (pr.width / (p.offsetWidth || 1)) || 1; return { x: (rr.left - pr.left) / k, w: rr.width / k }; };
+        const paint = () => groups.forEach((g, i) => g.ps.forEach((p, pi) => {
+            p.classList.toggle('cwcov', !g.open); if (g.open) { p.style.backgroundImage = ''; p._scr = ''; return; } if (!p.offsetWidth) return;
+            const tb = textBox(p), key = p.offsetWidth + 'x' + p.offsetHeight + ':' + Math.round(tb.x) + ':' + Math.round(tb.w); if (p._scr === key || tb.w < 2) return; p._scr = key;
+            const pad = Math.max(10, p.offsetHeight * .3), bw = Math.round(tb.w + pad * 2), bh = Math.round(p.offsetHeight * .98);
+            p.style.backgroundImage = scribbleUri(bw, bh, PEN[i % PEN.length], i * 13 + pi + 1); p.style.backgroundSize = bw + 'px ' + bh + 'px'; p.style.backgroundPosition = Math.round(tb.x - pad) + 'px 50%';
+        }));
+        if (cover) {
+            slide.anim.filter(e => e.para && e.cls === 'in').forEach(e => {
+                const root = stage.querySelector('[data-id="' + e.obj + '"]'), tx = root && root.querySelector('.tx');
+                const ps = tx ? Array.from(tx.children).filter(c => c.tagName === 'P').slice(e.para[0], e.para[1] + 1) : [];
+                if (ps.length) groups.push({ ps, open: false });
+            });
+            paint(); setTimeout(paint, 250); if (document.fonts && document.fonts.ready) document.fonts.ready.then(paint);
+            groups.forEach(g => g.ps.forEach(p => p.addEventListener('click', ev => { if (STUDENT && !sel) return; ev.stopPropagation(); g.open = !g.open; paint(); if (ROLE === 'teacher') post(); })));
+        }
+        if (sel) stage.addEventListener('click', ev => { if (ev.defaultPrevented || runner.trigs.length) return; const g = groups.find(x => !x.open); if (g) { g.open = true; paint(); } else runner.next(); });
+        runner.resolve = resolve; runner.live = !STUDENT || sel; runner.onFire = () => { if (ROLE === 'teacher') post(); };          // click-triggered effects: the teacher's click goes to the students, who only watch
         if (embed || MIRROR) runner.resolve = null;
         let audio = null;
         const interactive = slide.objects.some(o => o.quiz || o.cloze);
@@ -364,8 +423,9 @@
             sync(st) {
                 if (!st || st.k == null) return;
                 if (st.k > runner.k) { let n = 0; while (runner.k < st.k && n++ < 50) runner.next(); }
-                else if (st.k < runner.k) runner.reset(st.k, false);
-                if (st.tr) { if (runner.fired.some(id => !st.tr.includes(id))) runner.reset(runner.k, false); st.tr.forEach(id => runner.fire(id)); }
+                else if (st.k < runner.k && !sel) runner.reset(st.k, false);
+                if (st.tr) { if (!sel && runner.fired.some(id => !st.tr.includes(id))) runner.reset(runner.k, false); st.tr.forEach(id => runner.fire(id)); }
+                if (st.cv && groups.length) { st.cv.forEach((v, i) => { if (groups[i]) groups[i].open = sel ? (groups[i].open || !!v) : !!v; }); paint(); }
                 if (st.rv && !stage.dataset.revealed) revealNow(st.rvd || null);
                 else if (!st.rv && stage.dataset.revealed) this.reset();
                 const w = stage._scwin;
@@ -376,9 +436,10 @@
             quizReveal(data) { if (data === undefined && CWP.quizData) { data = CWP.quizData(slide); CWP.rvd = data; } revealNow(data); }, hasQuiz: slide.objects.some(o => o.quiz), slide,
             reset() { const had = stage.dataset.revealed; delete stage.dataset.revealed; CWP.rvd = null; $$('.qframe', stage).forEach(x => x.remove()); $$('.cz', stage).forEach(x => { if (x._raw) x.textContent = x._raw; x.classList.remove('ok', 'bad', 'sel'); }); if (had && ROLE === 'teacher') post(); },
             destroy() { closePop(); if (CZ.rv && CZ.rv.slide === slide.id) CZ.rv = null; $$('audio,video', holder).forEach(m => m.pause()); hideBar(); videoSync = null; },
-            next() { return runner.next(); }, prev() { return runner.prev(); },
-            finish() { runner.finish(); },
-            state: () => { const w = stage._scwin; return { k: runner.k, tr: runner.fired.slice(), total: runner.total, rv: !!stage.dataset.revealed, sc: w && w.scrollHeight > w.clientHeight ? +(w.scrollTop / (w.scrollHeight - w.clientHeight)).toFixed(4) : null }; },
+            next() { const g = groups.find(x => !x.open); if (g) { g.open = true; paint(); return true; } return runner.next(); },
+            prev() { const g = groups.slice().reverse().find(x => x.open); if (g) { g.open = false; paint(); return true; } return runner.prev(); },
+            finish() { groups.forEach(g => { g.open = true; }); paint(); runner.finish(); },
+            state: () => { const w = stage._scwin; return { cv: groups.map(g => g.open ? 1 : 0), k: runner.k, tr: runner.fired.slice(), total: runner.total, rv: !!stage.dataset.revealed, sc: w && w.scrollHeight > w.clientHeight ? +(w.scrollTop / (w.scrollHeight - w.clientHeight)).toFixed(4) : null }; },
         };
     }
 
@@ -501,6 +562,12 @@
         function flip() { flipped = !flipped; const c = $('.fcard', root); if (c) c.classList.toggle('flip', flipped); post(); }
         function nextCard() { if (view.next()) return; goTo(S.i + 1); }
         function prevCard() { if (view.prev()) return; goTo(S.i - 1, true); }
+        // right (points + next card) / wrong (turn the card over): everybody sees the buttons, only the teacher can press them
+        function judgeBar() {
+            const ok = h('button', { class: 'jok', onclick: () => { if (STUDENT) return; CWP.emit('judge', { ok: 1 }); if (view.next()) { post(); } else goTo(S.i + 1); CWP.emit('advance'); } }, '✔ 对 +5');
+            const no = h('button', { class: 'jno', onclick: () => { if (STUDENT) return; if (!flipped) flip(); } }, '✘ 错');
+            return h('div', { class: 'jb' }, no, ok);
+        }
         function draw() {
             root.innerHTML = '';
             if (!words.length) { root.append(h('div', { class: 'fempty' }, '这一页的闪卡还没有词语。')); return; }
@@ -519,7 +586,7 @@
                 const sc = h('div', { class: 'fcard sent' + (flipped ? ' flip' : ''), onclick: flip }, h('div', { class: 'sbody', style: { '--sz': sz + 'rem' } }, h('div', { class: 'shan', html: lines }), h('div', { class: 'sre', html: '<div class="py">' + esc(w.py || '') + '</div><div class="vi">' + esc(w.vi || '') + '</div>' })));
                 root.style.setProperty('--fz', cfg.size);
                 const scorner = h('div', { class: 'corner' }, spkBtn(String(w.han).replace(/[|｜]/g, '')));
-                root.append(tools, h('div', { class: 'fstage' }, h('button', { class: 'fnav', onclick: prevCard, title: '上一张 ←' }, '‹'), h('div', { class: 'fwrap' }, sc, scorner), h('button', { class: 'fnav', onclick: nextCard, title: '下一张 →' }, '›')));
+                root.append(tools, h('div', { class: 'fstage' }, h('button', { class: 'fnav', onclick: prevCard, title: '上一张 ←' }, '‹'), h('div', { class: 'fwrap' }, sc, scorner), h('button', { class: 'fnav', onclick: nextCard, title: '下一张 →' }, '›')), judgeBar());
                 return;
             }
             const front = h('div', { class: 'fface front', html: faceHtml(w, 'front') });
@@ -528,7 +595,7 @@
             root.style.setProperty('--fz', cfg.size);
             const card = h('div', { class: 'fcard' + (flipped ? ' flip' : ''), onclick: flip }, h('div', { class: 'in' }, front, back));
             if (showSet) root.append(h('div', { class: 'fsetwrap' }, settingsBox()));
-            root.append(tools, h('div', { class: 'fstage' }, h('button', { class: 'fnav', onclick: prevCard, title: '上一张 ←' }, '‹'), h('div', { class: 'fwrap' }, card, corner), h('button', { class: 'fnav', onclick: nextCard, title: '下一张 →' }, '›')));
+            root.append(tools, h('div', { class: 'fstage' }, h('button', { class: 'fnav', onclick: prevCard, title: '上一张 ←' }, '‹'), h('div', { class: 'fwrap' }, card, corner), h('button', { class: 'fnav', onclick: nextCard, title: '下一张 →' }, '›')), judgeBar());
         }
         draw();
         const view = {
@@ -648,7 +715,7 @@
             document.body.classList.add('freemode'); document.body.classList.remove('compmode');
             if (opts.fromEnd) cur.finish();
         }
-        document.body.classList.toggle('hasvid', (s.objects || []).some(o => o.kind === 'video'));          // a video page: the courseware's bar steps aside, so the video's own bar can be used
+        document.body.classList.toggle('selfclick', STUDENT && !MIRROR && !!s.selfClick); document.body.classList.toggle('hasvid', (s.objects || []).some(o => o.kind === 'video'));          // a video page: the courseware's bar steps aside, so the video's own bar can be used
         $('#crumb').innerHTML = (s.section ? `<b>${esc(s.section)}</b> · ` : '') + esc(slideLabel(s, S.i));
         $('#pos').textContent = (S.i + 1) + ' / ' + slides.length;
         $('#progress i').style.width = (S.i / Math.max(1, slides.length - 1) * 100) + '%';
@@ -684,10 +751,11 @@
             oldObjs.forEach(p => { if (used.has(p.id)) return; const oe = oldEl(p.id); const first = root.querySelector('.o'); if (!oe || !first) return; const c = oe.cloneNode(true); first.parentNode.insertBefore(c, first); c.animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({ fill: 'forwards' }, O)); setTimeout(() => c.remove(), dur + 50); });          // things that go away fade out
             olds.forEach(o => o.remove());
         } else if (dir && olds.length && root.animate) {
-            const opt = { duration: 480, easing: 'cubic-bezier(.65,0,.25,1)', fill: 'backwards' };
-            root.animate([{ transform: 'translateY(' + (dir * 100) + '%)' }, { transform: 'translateY(0)' }], opt);
-            const a = olds.map(o => o.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(' + (-dir * 100) + '%)' }], opt));
-            setTimeout(() => olds.forEach(o => o.remove()), 500);
+            // soft fade + a small drift (like the reference courseware): the new page rises into place while the old one dissolves underneath
+            const T = 560, ease = 'cubic-bezier(.22,.8,.26,1)';
+            root.animate([{ opacity: 0, transform: 'translateY(' + (dir * 22) + 'px) scale(.992)' }, { opacity: 1, transform: 'none' }], { duration: T, easing: ease, fill: 'backwards' });
+            olds.forEach(o => o.animate([{ opacity: 1, transform: 'none', offset: 0 }, { opacity: 1, transform: 'none', offset: .3 }, { opacity: 0, transform: 'translateY(' + (-dir * 12) + 'px) scale(.996)', offset: 1 }], { duration: T, easing: 'ease-out', fill: 'forwards' }));
+            setTimeout(() => olds.forEach(o => o.remove()), T + 40);
         } else olds.forEach(o => o.remove());
         post();
         preload(S.i, 4);
@@ -798,6 +866,7 @@
         if (m.k === 'rev') { CWP.htmlQuizReveal(); return; }
         if (m.k === 'ev' && HV.ev.length < 2500) { HV.ev.push(m.e); post(); }
         else if (m.k === 'nav' && m.a === 'next') CWP.emit('advance');
+        else if (m.k === 'nav' && m.a === 'ok') { CWP.emit('judge', { ok: 1 }); CWP.emit('advance'); }
     });
     // teacher: show the quiz answers on every screen, with each student's avatar under the option they chose and the share of right answers
     CWP.htmlQuizReveal = () => {
@@ -829,12 +898,11 @@
         if (!LIVE) return;
         const load = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('load ' + src)); document.head.append(s); });
         try {
-            await load('../../js/config.js');
+            if (!window.HSK_CONFIG) await load('../../js/config.js');
             const C = window.HSK_CONFIG; if (!C || !C.firebase) return;
             const base = 'https://www.gstatic.com/firebasejs/10.12.2/';
-            await load(base + 'firebase-app-compat.js');
-            await Promise.all([load(base + 'firebase-auth-compat.js'), load(base + 'firebase-firestore-compat.js')]);
-            firebase.initializeApp(C.firebase);
+            if (!window.firebase) { await load(base + 'firebase-app-compat.js'); await Promise.all([load(base + 'firebase-auth-compat.js'), load(base + 'firebase-firestore-compat.js')]); }
+            if (!firebase.apps.length) firebase.initializeApp(C.firebase);
             await new Promise(r => { const u = firebase.auth().onAuthStateChanged(() => { u(); r(); }); });
             live.db = firebase.firestore(); live.user = firebase.auth().currentUser;
             live.ref = live.db.collection('live').doc(LIVE);

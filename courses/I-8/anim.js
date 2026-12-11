@@ -92,6 +92,10 @@
         return [a, b];
     }
 
+    // lines of a text box that appear one by one on click are covered instead (click a line = show it, click again = cover it); see player.js
+    CW.coverEligible = slide => (slide.anim || []).some(e => e.para && e.cls === 'in');
+    CW.withoutCover = slide => Object.assign({}, slide, { anim: (slide.anim || []).filter(e => !(e.para && e.cls === 'in')) });
+
     CW.AnimRunner = class {
         constructor(stageEl, slide, W, H) {
             this.stage = stageEl; this.slide = slide; this.dims = { W, H };

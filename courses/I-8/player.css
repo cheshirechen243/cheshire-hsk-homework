@@ -424,7 +424,7 @@ body.embed{overflow:hidden;} body.embed #topbar,body.embed #dock,body.embed #top
 .revbtn{position:absolute;right:1.2rem;bottom:5rem;z-index:35;border:2px solid var(--deep);background:var(--paper-2);border-radius:.8rem;padding:.35rem .9rem;font:700 1rem var(--vn);opacity:.5;} .revbtn:hover{opacity:1;}
 
 /* live class */
-body.student #topbar,body.student #dock,body.student #topShow,body.student #outline{display:none !important;} body.student #view{pointer-events:none;} body.student .cw-scwin{pointer-events:auto;}
+body.student #topbar,body.student #topShow,body.student #outline{display:none !important;} body.student #dock{opacity:1 !important;} body.student #dock #prev,body.student #dock #next{display:none;} body.student #progress{pointer-events:none;} body.student #view{pointer-events:none;} body.student .cw-scwin{pointer-events:auto;}
 .livebadge{background:#C00000;color:#fff;border-radius:1rem;padding:.15rem .8rem;font:700 .85rem var(--vn);animation:lv 2s infinite;} @keyframes lv{50%{opacity:.55}}
 
 /* live: students only follow */
@@ -472,3 +472,15 @@ body.themed .cloze .cz:hover{background:color-mix(in srgb,var(--m-btn,#f90) 35%,
 body.themed .cloze .cz.sel{background:color-mix(in srgb,var(--m-btn,#f90) 40%,#fff);color:var(--m-ink,#000);}
 /* video pages: the courseware's bar sits above the video's own controls and does not cover them */
 body.hasvid #dock{bottom:3.8rem;pointer-events:none} body.hasvid #dock > *{pointer-events:auto}
+
+/* flash cards: right / wrong buttons */
+.jb{display:flex;justify-content:center;gap:2.4vmin;margin:1.2vmin 0 .4vmin;flex:none}.jb button{border:0;border-radius:999px;padding:.8vmin 3.4vmin;font:900 3vmin/1.2 'Microsoft YaHei',sans-serif;color:#fff;cursor:pointer;box-shadow:0 .5vmin 0 rgba(0,0,0,.18)}.jb .jok{background:#2E9B57}.jb .jno{background:#E5533D}
+
+/* covered lines (the lines that appear one by one): a soft block until they are clicked */
+.tx > p.cwcov{background-repeat:no-repeat;cursor:pointer;-webkit-user-select:none;user-select:none;color:transparent !important}
+.tx > p.cwcov *{color:transparent !important;text-shadow:none !important;border-color:transparent !important}
+body.student.selfclick #view{pointer-events:auto}
+
+/* new-version stroke window inside the courseware */
+.v4w .v4f{box-shadow:0 8px 40px rgba(0,0,0,.35)}
+body.student:not(.mirror) #modal-root .v4w{pointer-events:auto}
