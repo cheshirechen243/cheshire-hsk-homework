@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沉鱼汉语 · 课程总结</title>
+<link rel="icon" href="img/favicon.png">
+<link rel="stylesheet" href="css/style.css">
+<style>#view{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:10;background:#2b211b}#bar{position:fixed;right:10px;bottom:10px;z-index:11;display:flex;gap:8px}</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="js/config.js"></script>
+<script src="js/store.js"></script>
+<script src="js/shell.js"></script>
+<script src="js/courselib.js"></script>
+<script>
+// 一课的总结：course.html?c=I-8
+HSKShell.boot({ need: 'student' }, async (user, main) => {
+  const id = new URLSearchParams(location.search).get('c') || '', $ = HSKShell.$;
+  const note = $('div', 'card', '<p class="hint">正在打开课程总结…</p>'); main.appendChild(note);
+  try {
+    if (!/^[\w-]+$/.test(id)) throw new Error('没有指定课程');
+    const html = await HSKCourse.summaryHtml(id, user.role === 'teacher');
+    const f = document.createElement('iframe'); f.id = 'view'; f.srcdoc = html; document.body.appendChild(f);
+    const bar = document.createElement('div'); bar.id = 'bar';
+    const back = $('a', 'btn ghost sm', '← 返回 Quay lại'); back.href = 'index.html';
+    const dl = $('button', 'btn sm', '⬇ 下载 Tải về'); dl.onclick = () => HSKCourse.save(new Blob([html], { type: 'text/html' }), '沉鱼汉语-' + id + '-课程总结.html');
+    bar.append(back, dl); document.body.appendChild(bar);
+  } catch (e) { note.innerHTML = '<p class="hint">' + String(e.message || e).replace(/[<&]/g, '') + '</p><p><a class="btn ghost sm" href="index.html">← 返回 Quay lại</a></p>'; }
+});
+</script>
+</body>
+</html>

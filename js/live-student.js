@@ -17,7 +17,12 @@ HSKShell.boot({ wide: true }, async (user, main) => {
   // ---- presence
   const mref = ref.collection('members').doc(user.email);
   const beat = (left) => isTeacher ? Promise.resolve() : mref.set({ name: user.name, lastSeen: Date.now(), left: !!left }, { merge: true }).catch(() => { });
-  beat(false); const hb = setInterval(() => beat(false), 15000);
+  beat(false);
+  // keep the heartbeat alive while the student is looking at Google Meet: timers of a hidden tab are throttled to ~1/min, a worker's are not
+  let hbTimer = null; const hb = { stop() { clearInterval(hbTimer); if (hb.w) { try { hb.w.terminate(); } catch (e) { /* ignore */ } } } };
+  try { hb.w = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(1),10000)'], { type: 'text/javascript' }))); hb.w.onmessage = () => beat(false); } catch (e) { hbTimer = setInterval(() => beat(false), 10000); }
+  document.addEventListener('visibilitychange', () => beat(false));
+  addEventListener('focus', () => beat(false)); addEventListener('online', () => beat(false));
   addEventListener('pagehide', () => beat(true));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) beat(false); });
 
@@ -43,10 +48,26 @@ HSKShell.boot({ wide: true }, async (user, main) => {
     frame.querySelector('.live-x').onclick = () => { frame.remove(); frame = null; };
     document.body.appendChild(frame);
   };
+  let ended = false;
+  // the class is over: a pop-up like the one after handing in homework, telling the student today's points
+  const endPopup = (pts, all) => {
+    const best = Math.max(0, ...Object.values(all).map(Number)), top = pts > 0 && pts === best;
+    const ov = $('div', 'modal-ov'); const m = $('div', 'modal');
+    m.innerHTML = `<div class="modal-h"><b>下课啦 · Hết giờ học 🎉</b><button class="x" type="button">✕</button></div>
+      <div class="bigscore"><b>⭐ ${pts}</b><span> 分 · điểm</span></div>
+      <p style="text-align:center;margin:6px 0" class="hint">今天你在课堂上一共得到 <b>${pts}</b> 分${top ? '，是今天的最高分！🏆' : pts ? '，继续加油！' : '，下次一起加油！'}<br><span class="vi">Hôm nay em được <b>${pts}</b> điểm trong buổi học${top ? ' – cao nhất lớp! 🏆' : pts ? ', cố gắng lên nhé!' : ', buổi sau cùng cố gắng nhé!'}</span></p>
+      <div class="modal-f"><button class="btn" type="button">好的 · OK</button></div>`;
+    ov.appendChild(m); document.body.appendChild(ov);
+    const close = () => ov.remove(); m.querySelector('.x').onclick = close; m.querySelector('.btn').onclick = close;
+  };
   const waitEl = card.querySelector('.wait');
   ref.onSnapshot(d => {
     const x = d.data();
-    if (!x || x.open === false) { clearInterval(hb); if (frame) frame.remove(); msg('课堂已结束 · Lớp học đã kết thúc'); return; }
+    if (!x || x.open === false) {
+      hb.stop(); if (frame) frame.remove(); msg('课堂已结束 · Lớp học đã kết thúc');
+      if (x && !isTeacher && !ended) { ended = true; endPopup((x.final && x.final[user.email]) || 0, x.final || {}); }
+      return;
+    }
     waitEl.textContent = x.started ? '' : ' 　老师还没开始，请稍等…';
     if (x.started) open();
   });

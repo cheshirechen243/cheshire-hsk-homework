@@ -8,7 +8,7 @@ HSKShell.boot({ need: 'teacher' }, async (user, main) => {
   main.appendChild(HSKShell.topline(user, extra));
 
   const tabs = $('div', 'tabs'); const body = $('div'); main.appendChild(tabs); main.appendChild(body);
-  const T = { subs: '作业批改', assign: '布置作业 / 班级链接', students: '学生名单', edit: '题目编辑器', live: '上课 Lớp học' };
+  const T = { subs: '作业批改', assign: '布置作业 / 班级链接', students: '学生名单', edit: '题目编辑器', live: '📖 课程' };
   // one level (HSK1 / HSK3 ...) at a time: pick the level first, then everything below only shows that level
   const courseOf = l => (l && l.course) || 'HSK3';
   let curTab = 'subs', curLevel = '';
