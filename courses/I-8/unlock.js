@@ -1,7 +1,7 @@
 /* 课件解锁：课件内容（lesson.enc）是密文，要登录、并且是班级学生（或老师）才拿得到钥匙。
    钥匙放在 Firestore 的 courseKeys/<课号>：老师第一次打开某一课时，由老师的浏览器自动放进去。 */
 (function () {
-    var ID = 'I-8', V = '1797008694494', SCRIPTS = ["core.js?v=1797008694494","anim.js?v=1797008694494","player.js?v=1797008694494","presenter.js?v=1797008694494"];
+    var ID = 'I-8', V = '1797093420621', SCRIPTS = ["core.js?v=1797093420621","anim.js?v=1797093420621","player.js?v=1797093420621","presenter.js?v=1797093420621"];
     var CK = 'cwk_' + ID;
     function say(html) {
         var d = document.getElementById('cw-unlock');
@@ -37,17 +37,17 @@
         localStorage.setItem('cw_master', m); return sig;
     }
     async function getKey() {
-        var c = localStorage.getItem(CK); if (c) { try { var text = await tryDecrypt(b64(c)); return { text: text, key: c }; } catch (e) { localStorage.removeItem(CK); } }
+        var c = localStorage.getItem('cw_master') ? localStorage.getItem(CK) : null; if (c) {          /* 只有老师的电脑记住钥匙；学生每次向数据库要（删掉名单或下课后就打不开了） */try { var text = await tryDecrypt(b64(c)); return { text: text, key: c }; } catch (e) { localStorage.removeItem(CK); } }
         say('正在验证身份… · Đang xác thực…');
         var C = await firebaseReady(), user = firebase.auth().currentUser;
         if (!user) { say('请先登录课程网站，再回来打开课件<br><small>Hãy đăng nhập trang web trước</small><br><br><a href="../../index.html" style="color:#B8501C">去登录 · Đăng nhập</a>'); throw new Error('not signed in'); }
         var db = firebase.firestore(), ref = db.collection('courseKeys').doc(ID), snap = null;
         try { snap = await ref.get(); } catch (e) { /* maybe not allowed */ }
         var isTeacher = (C.teacherEmails || []).map(function (x) { return String(x).toLowerCase(); }).indexOf(String(user.email || '').toLowerCase()) >= 0;
-        if ((!snap || !snap.exists) && isTeacher) {
-            var kb = await masterKey(); if (kb) { var text0 = await tryDecrypt(kb); await ref.set({ k: b64s(kb), at: Date.now() }); localStorage.setItem(CK, b64s(kb)); return { text: text0, key: b64s(kb) }; }
+        if ((!snap || !snap.exists || !snap.data().k) && isTeacher) {
+            var kb = await masterKey(); if (kb) { var text0 = await tryDecrypt(kb); await ref.set({ k: b64s(kb), at: Date.now() }, { merge: true }); localStorage.setItem(CK, b64s(kb)); return { text: text0, key: b64s(kb) }; }
         }
-        if (!snap || !snap.exists) { say('这一课还没有开放，请等老师打开一次再试<br><small>Bài này chưa mở, vui lòng đợi cô</small>'); throw new Error('no key'); }
+        if (!snap || !snap.exists || !snap.data().k) { say('整课课件只在上课时开放，课后请到网站“课程”里看总结<br><small>Bài giảng chỉ mở trong giờ học. Sau giờ học, em xem phần tổng kết ở mục “Khóa học”.</small><br><br><a href="../../index.html?tab=live" style="color:#B8501C">去课程 · Khóa học</a>'); throw new Error('no key'); }
         var k = snap.data().k, text = await tryDecrypt(b64(k)); localStorage.setItem(CK, k); return { text: text, key: k };
     }
     (async function () {

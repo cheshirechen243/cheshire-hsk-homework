@@ -21,8 +21,17 @@
     if (project && project.meta && project.meta.fontAlias) {          // fonts PowerPoint finds by a shortened name (see 助手/font-embed.js aliasMap): the installed font under that name
         const st = document.createElement('style'); st.textContent = Object.entries(project.meta.fontAlias).map(([k, v]) => "@font-face{font-family:'" + k.replace(/'/g, '') + "';src:local('" + String(v).replace(/'/g, '') + "')}").join('\n'); document.head.insertBefore(st, document.head.firstChild);          // first in the head: an embedded @font-face of the same name (published site) comes later and wins
     }
+    // 有些中文名的字体（如香萃自在舒畅黑）网页按名字找不到、会掉到雅黑：本机装了就按全名显式加载（没装的电脑加载失败，什么也不改）
+    if (project && window.FontFace && document.fonts) {
+        const cjk = new Set(); (JSON.stringify(project).match(/font-family:'[^'\\]*[\u4e00-\u9fff][^'\\]*'/g) || []).forEach(m => cjk.add(m.slice(13, -1)));
+        cjk.forEach(n => { new FontFace(n, "local('" + n + "')").load().then(face => document.fonts.add(face)).catch(() => {}); });
+    }
     if (project && project.meta && project.meta.fontData) {           // subset copies of the template's fonts (import-ppt.js): a preview in a browser that does not use the installed font (user-installed fonts are skipped by some) still draws the right letters
-        const st = document.createElement('style'); st.textContent = Object.entries(project.meta.fontData).map(([k, v]) => "@font-face{font-family:'" + k.replace(/'/g, '') + "';src:url(" + v + ") format('woff2')}").join('\n'); document.head.insertBefore(st, document.head.firstChild);
+        // 电脑上装了的字体直接用完整版：精简版缺的字母（如 ǎ ộ Đ）会掉到别的字体上
+        const cx = document.createElement('canvas').getContext('2d');
+        const width = f => { cx.font = '72px ' + f; return cx.measureText('mmmmwwlli0OQg&@').width; };
+        const installed = k => ['monospace', 'serif'].some(b => width("'" + k.replace(/'/g, '') + "'," + b) !== width(b));
+        const st = document.createElement('style'); st.textContent = Object.entries(project.meta.fontData).filter(([k]) => !installed(k)).map(([k, v]) => "@font-face{font-family:'" + k.replace(/'/g, '') + "';src:url(" + v + ") format('woff2')}").join('\n'); document.head.insertBefore(st, document.head.firstChild);
     }
     if (project && project.meta && project.meta.theme) { document.body.classList.add('themed'); Object.keys(project.meta.theme).forEach(k => document.body.style.setProperty('--m-' + k, project.meta.theme[k])); }          // the template's colours for pop-ups that live on the page (fill-in choices)
     if (!project) { document.body.innerHTML = '<p style="padding:2rem;font:16px sans-serif">没有找到课件数据。</p>'; return; }
@@ -140,7 +149,7 @@
         let lastN = 0, ready = false, evs = [], evn = 0, seq = 0, postT = 0, postTm = null;
         const html = V.tpl.replace('/*SEG*/', () => V.seg[word.han]).replace(/<head[^>]*>/i, m => m + CW.fontCss() + CW.spkScript + '<script>' + V4BRIDGE + '</script>');
         const fr = h('iframe', { class: 'v4f', srcdoc: html });
-        fr.style.cssText = 'width:1780px;height:990px;border:0;border-radius:28px;display:block;background:transparent';
+        fr.style.cssText = (V.full ? 'width:1920px;height:1080px;' : 'width:1780px;height:990px;border-radius:28px;') + 'border:0;display:block;background:transparent';          // full = 课件里原来的整页笔顺页
         const role = MIRROR ? 'mirror' : STUDENT ? 'student' : 'teacher';
         const flush = () => { if (!ready) return; const fresh = evs.filter(x => x.n > lastN); if (!fresh.length) return; lastN = fresh[fresh.length - 1].n; fr.contentWindow.postMessage({ sk: 1, k: 'apply', ev: fresh }, '*'); };
         fr.addEventListener('load', () => { ready = true; fr.contentWindow.postMessage({ sk: 1, k: 'role', role }, '*'); flush(); });
@@ -148,7 +157,7 @@
         const onMsg = e => { const m = e.data; if (!m || !m.sk || e.source !== fr.contentWindow || m.k !== 'ev' || remote) return; m.e.n = ++seq; evs.push(m.e); if (evs.length > 1500) { const cut = evs.length - 600; evs = evs.filter((x, k) => x.t !== 'm' || k >= cut); } evn++; modalSync = { w: w0, c: startChar || Array.from(word.han)[0], ev: 'v4', evs: evs.slice(), n: evn };
             if (m.e.t === 'm' || m.e.t === 'i') { const now = Date.now(); if (now - postT > 350) { postT = now; post(); } else { clearTimeout(postTm); postTm = setTimeout(() => { postT = Date.now(); post(); }, 360); } } else post(); };
         window.addEventListener('message', onMsg);
-        openModal(h('div', { class: 'v4w' }, fr));
+        const ov = openModal(h('div', { class: 'v4w' }, fr)); if (V.full) ov.classList.add('full');
         modalKeys = () => false;
         strokeCtl = { han: word.han, apply(m) { if (m.ev === 'v4' && m.evs) { evs = m.evs.slice(); flush(); } }, off() { clearTimeout(postTm); window.removeEventListener('message', onMsg); } };
         if (!remote) { modalSync = { w: w0, c: startChar || Array.from(word.han)[0], ev: 'load', n: ++evn }; post(); }
@@ -253,7 +262,7 @@
     const slides = project.slides;
     const COVER = !(project.meta && project.meta.cover === false);
     // the cover over a hidden line: hand-scribbled pencil / crayon strokes in the colours of the courseware
-    const PEN = (() => { const t = (project.meta && project.meta.theme) || {}, ok = c => /^#[0-9a-f]{6}$/i.test(c || ''); const a = [t.btn, t.ink, t.on, t.accent].filter(ok); return a.length ? a : ['#8a5a3a', '#3b5f8a', '#a8483a']; })();
+    const PEN = (() => { if (project.meta && project.meta.pen) return [].concat(project.meta.pen); const t =(project.meta && project.meta.theme) || {}, ok = c => /^#[0-9a-f]{6}$/i.test(c || ''); const a = [t.btn, t.ink, t.on, t.accent].filter(ok); return a.length ? a : ['#8a5a3a', '#3b5f8a', '#a8483a']; })();
     function scribbleUri(w, hh, color, seed) {          // a dry-brush / chalk bar with ragged ends, just as wide as the text
         let s = (seed * 7919 + 17) % 233280; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280, j = a => (rnd() - .5) * 2 * a;
         const bar = (y0, y1, x0, x1, jag) => {
@@ -386,7 +395,7 @@
             const cz = t.closest('.cz');
             if (cz) { e.stopPropagation(); clozeClick(cz, e); return; }
             const au = t.closest('.o-audio');
-            if (au) { e.stopPropagation(); const ao = (CW.findObj(slide.objects, au.dataset.id) || {}).obj; toggleAudio($('audio', au), '', au.dataset.id); return; }
+            if (au) { e.stopPropagation(); const ao = (CW.findObj(slide.objects, au.dataset.id) || {}).obj; if (ao && ao.tap) { const a = $('audio', au); a.currentTime = 0; a.play().catch(() => {}); return; } toggleAudio($('audio', au), '', au.dataset.id); return; }
             if (t.closest('.o-video video') && t.closest('video').controls) { e.stopPropagation(); return; }
             const go = t.closest('[data-go]');
             if (go) { e.stopPropagation(); const k = slides.findIndex(s => s.id === go.dataset.go); if (k >= 0) goTo(k); return; }
@@ -459,6 +468,7 @@
                 onclick: ev => {
                     ev.stopPropagation(); closePop();
                     setAns({ k: b.k, t: b.t }); fill(b.t, 'sel');
+                    if (!STUDENT) { const a = String(ans[i] || ''); CWP.emit('czpick', { key: kid, right: !!a && (String(b.k).toLowerCase() === a.toLowerCase() || b.t === a) }); }
                 },
             }, h('b', null, b.k), ' ' + b.t)));
             document.body.append(pop);
@@ -621,7 +631,7 @@
         function prevCard() { if (view.prev()) return; goTo(S.i - 1, true); }
         // right (points + next card) / wrong (turn the card over): everybody sees the buttons, only the teacher can press them
         function judgeBar() {
-            const ok = h('button', { class: 'jok', onclick: () => { if (STUDENT) return; CWP.emit('judge', { ok: 1 }); if (view.next()) { post(); } else goTo(S.i + 1); CWP.emit('advance'); } }, '✔ 对 +5');
+            const ok = h('button', { class: 'jok', onclick: () => { if (STUDENT) return; CWP.emit('judge', { ok: 1 }); if (view.next()) { post(); } else goTo(S.i + 1); CWP.emit('advance'); } }, '✔ 对');
             const no = h('button', { class: 'jno', onclick: () => { if (STUDENT) return; if (!flipped) flip(); } }, '✘ 错');
             return h('div', { class: 'jb' }, no, ok);
         }
@@ -776,7 +786,7 @@
         $('#crumb').innerHTML = (s.section ? `<b>${esc(s.section)}</b> · ` : '') + esc(slideLabel(s, S.i));
         $('#pos').textContent = (S.i + 1) + ' / ' + slides.length;
         $('#progress i').style.width = (S.i / Math.max(1, slides.length - 1) * 100) + '%';
-        $('#prev').disabled = S.i === 0; $('#next').disabled = S.i === slides.length - 1;
+        $('#prev').disabled = !PRES && S.i === 0; $('#next').disabled = !PRES && S.i === slides.length - 1;          // 老师端这里是按步走，首末页上可能还有步骤
         $$('#outline .oi').forEach(b => b.classList.toggle('cur', +b.dataset.i === S.i));
         store.set('pos', S.i);
         const dir = opts.dir || 0;
@@ -807,6 +817,8 @@
             newObjs.forEach(o => { if (pairedNew.has(o.id)) return; const e = root.querySelector('.o[data-id="' + o.id + '"]'); if (e) e.animate([{ opacity: 0 }, { opacity: 1 }], Object.assign({ fill: 'backwards' }, O)); });          // new things fade in
             oldObjs.forEach(p => { if (used.has(p.id)) return; const oe = oldEl(p.id); const first = root.querySelector('.o'); if (!oe || !first) return; const c = oe.cloneNode(true); first.parentNode.insertBefore(c, first); c.animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({ fill: 'forwards' }, O)); setTimeout(() => c.remove(), dur + 50); });          // things that go away fade out
             olds.forEach(o => o.remove());
+        } else if (dir && olds.length && root.animate && project.meta.fx) {          // 参考课件的切页：背景不动，只有内容框跳
+            fxTurn(root, olds, s, slides[opts.from], dir);
         } else if (dir && olds.length && root.animate) {
             // soft fade + a small drift (like the reference courseware): the new page rises into place while the old one dissolves underneath
             const T = 560, ease = 'cubic-bezier(.22,.8,.26,1)';
@@ -817,10 +829,106 @@
         post();
         preload(S.i, 4);
         CWP.emit('render');
+        fxRender(opts);
     }
     function goTo(i, fromEnd) { if (i < 0 || i >= slides.length) return; const dir = i === S.i ? 0 : (i > S.i ? 1 : -1), from = S.i; S.i = i; render({ fromEnd, dir, from }); closeOutline(); }
     function next() { if (cur && cur.next && cur.next()) { post(); CWP.emit('advance'); return; } if (S.i < slides.length - 1) goTo(S.i + 1); }
     function prev() { if (cur && cur.prev && cur.prev()) { post(); return; } if (S.i > 0) goTo(S.i - 1, true); }
+    /* lesson-fx */
+    let fxAc = null, fxPop = null, fxWatch = null;
+    const fxNote = (f, t, dur, type, vol, to) => { const o = fxAc.createOscillator(), g = fxAc.createGain(), at = fxAc.currentTime + t; o.type = type; o.frequency.setValueAtTime(f, at); if (to) o.frequency.exponentialRampToValueAtTime(to, at + dur); g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + .012); g.gain.exponentialRampToValueAtTime(.0001, at + dur); o.connect(g).connect(fxAc.destination); o.start(at); o.stop(at + dur + .03); };
+    function fxSound(name) {
+        if (embed || MIRROR) return;
+        try {
+            fxAc = fxAc || new AudioContext(); if (fxAc.state === 'suspended') fxAc.resume();
+            if (name === 'page') fxNote(300, 0, .16, 'sine', .07, 620);
+            else if (name === 'win') { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => fxNote(f, i * .13, .26, 'triangle', .14)); for (let i = 0; i < 220; i++) fxNote(1200 + Math.random() * 2600, .5 + Math.random() * 2.2, .03, 'square', .01); }
+        } catch (e) { /* no sound */ }
+    }
+    function fxConfetti() {
+        const cv = h('canvas', { class: 'fxconf', width: 1920, height: 1080 }), g = cv.getContext('2d');
+        const col = ['#d85a4a', '#e0b12b', '#2f8f83', '#3b6fb6', '#8a5fb0', '#f08fb0'];
+        const bits = Array.from({ length: 260 }, () => ({ x: Math.random() * 1920, y: -30 - Math.random() * 1000, vy: 3 + Math.random() * 4, a: Math.random() * 6, va: .05 + Math.random() * .15, s: 10 + Math.random() * 12, c: col[Math.random() * col.length | 0] }));
+        $('#app').append(cv);
+        const sid = slides[S.i].id;
+        const tick = () => {
+            if (!cv.isConnected || slides[S.i].id !== sid) { cv.remove(); return; }
+            g.clearRect(0, 0, 1920, 1080); let live = 0;
+            bits.forEach(b => { if (b.y > 1100) return; live++; b.y += b.vy; b.a += b.va; b.x += Math.sin(b.a) * 2; g.save(); g.translate(b.x, b.y); g.rotate(b.a); g.fillStyle = b.c; g.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2 * Math.abs(Math.cos(b.a * 1.7)) + 1); g.restore(); });
+            if (live) requestAnimationFrame(tick); else cv.remove();
+        };
+        tick();
+    }
+    // 一起听课文：播放条出现时弹出插图和下一页的问题，收起时一起消失
+    function fxListen() {
+        const s = slides[S.i]; let pic = null; CW.walkObjs(s.objects || [], o => { if (o.listenPop) pic = o; });
+        const on = !!(pic && barEl && barEl.classList.contains('show'));
+        if (!on) { if (fxPop) { fxPop.remove(); fxPop = null; } return; }
+        if (fxPop && fxPop.dataset.s === s.id) return;
+        if (fxPop) fxPop.remove();
+        let qs = [];
+        const nx = slides[S.i + 1];
+        if (nx) CW.walkObjs(nx.objects || [], o => { const m = o.kind === 'html' && /window\.__MODE="quiz"[\s\S]*?window\.__X=(\{[\s\S]*?\});window\.__FRAME/.exec(o.html || ''); if (m) try { qs = JSON.parse(m[1]).qs; } catch (e) { /* ignore */ } });
+        fxPop = h('div', { class: 'fxlisten' }, h('img', { src: resolve(pic.src) }), ...qs.map((q, i) => h('div', { class: 'fxq k' + (i % 6 + 1) }, h('b', null, h('span', { class: 'fxn' }, (i + 1) + '.'), ...(q.qt ? q.qt.map(k => k.z != null ? h('ruby', null, k.z, h('rt', null, k.p || '')) : document.createTextNode(k.t)) : [q.q])))));
+        fxPop.dataset.s = s.id; $('#app').append(fxPop);
+    }
+    function fxRender(opts) {
+        if (!project.meta.fx) return;
+        const st = project.meta.stations || [], box = $('#progress .fxline');
+        if (box) {
+            const pos = st.map(x => slides.findIndex(s => s.id === x.id));
+            let k = 0; pos.forEach((p, i) => { if (p >= 0 && p <= S.i) k = i; });
+            const a = pos[k], b = k + 1 < pos.length ? pos[k + 1] : slides.length - 1;
+            const frac = (k + (b > a ? Math.min(1, (S.i - a) / (b - a)) : 0)) / Math.max(1, st.length - 1);
+            const pct = Math.min(100, frac * 100);
+            box.querySelector('.done').style.width = pct + '%'; box.querySelector('.fish').style.left = pct + '%';
+            box.querySelectorAll('.stn').forEach((e, i) => { e.classList.toggle('past', i < k); e.classList.toggle('now', i === k); });
+        }
+        if (!fxWatch) { fxWatch = new MutationObserver(() => fxListen()); fxWatch.observe($('#app'), { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] }); }
+        fxListen();
+        fxWaves();
+        if (opts.dir) fxSound('page');
+        if (slides[S.i].celebrate && opts.dir) { fxConfetti(); fxSound('win'); }
+    }
+    const fxLayout = sl => (CW.layoutOf(project, sl) || {}).objects || [];
+    const fxPanel = o => o.kind === 'box' && o.w > 1000 && o.w < 1279 && o.h > 500;          // 米色内容框
+    const fxFrame = sl => fxLayout(sl).filter(o => !fxPanel(o)).map(o => [o.kind, o.src || '', Math.round(o.x), Math.round(o.y), Math.round(o.w), Math.round(o.h), o.fill || ''].join()).sort().join(';');
+    const fxBaked = sl => (sl.objects || []).some(o => o.w >= 1200 && o.h >= 650 && (o.kind === 'image' || o.kind === 'video' || (o.kind === 'html' && /__BG="data:/.test(o.html || ''))));          // 背景画在整页图片 / 网页里
+    function fxTurn(root, olds, sl, from, dir) {
+        const lay = fxLayout(sl), stage = root.querySelector('.cw-stage');
+        const box = stage && from && lay.some(fxPanel) && !fxBaked(sl) && !fxBaked(from) && fxFrame(sl) === fxFrame(from);
+        if (!box) {          // 背景不同或烤在图里：原地淡入，不移动
+            root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350, easing: 'ease', fill: 'backwards' });
+            setTimeout(() => olds.forEach(o => o.remove()), 390);
+            return;
+        }
+        olds.forEach(o => o.remove());
+        const still = new Set(lay.filter(o => !fxPanel(o)).map(o => o.id)), panel = new Set(lay.filter(fxPanel).map(o => o.id));
+        Array.from(stage.children).filter(e => !e.classList.contains('cw-bg') && !still.has(e.dataset.id)).forEach(e => e.animate([Object.assign({ translate: (dir * 110) + 'px 0', offset: 0 }, panel.has(e.dataset.id) ? {} : { opacity: 0 }), { translate: '0 0', offset: 1 }], { duration: 500, easing: 'ease', fill: 'backwards' }));          // 内容框不变透明，下面的浪花不会透上来
+    }
+    // 浪花：轻轻起伏，同时一直向左漂。左右两张是互为镜像的一对，向右再接一对，走完一对的宽度正好接回原样；换页时接着原来的节奏
+    function fxWaves() {
+        const list = $$('#view .cw-stage > .o.decor.o-image').filter(e => parseFloat(e.style.top) > 400 && parseFloat(e.style.width) > 500 && !e.classList.contains('fxwave'));
+        if (!list.length) return;
+        const lefts = list.map(e => parseFloat(e.style.left) || 0), pair = list.length === 2 && Math.abs(lefts[1] - lefts[0]) > 300;
+        const period = pair ? Math.round(Math.abs(lefts[1] - lefts[0]) * 2) : 0, now = performance.now();
+        const run = (e, drift) => { e.classList.add('fxwave'); if (drift) { e.classList.add('fxdrift'); e.style.setProperty('--fxp', -period + 'px'); } e.style.animationDelay = -(now % 6400) + 'ms' + (drift ? ', ' + -(now % 36000) + 'ms' : ''); };
+        list.forEach((e, k) => {
+            if (pair) { const c = e.cloneNode(true); c.removeAttribute('data-id'); c.classList.add('fxclone'); c.style.left = (lefts[k] + period) + 'px'; e.after(c); run(c, true); }
+            run(e, pair);
+        });
+    }
+    function fxBoot() {
+        if (!project.meta.fx) return;
+        document.body.classList.add('notop', 'lessonfx');
+        if (PRES) return;          // 老师端保留原来的进度条（没有节点）
+        document.body.classList.add('fxst');
+        const st = project.meta.stations || [], p = $('#progress');
+        p.innerHTML = '<div class="fxline"><div class="rail"><div class="done"></div></div><span class="fish"></span></div>';
+        p.onclick = null;
+        const line = p.firstChild;
+        st.forEach((x, i) => line.append(h('button', { class: 'stn', style: 'left:' + (i / Math.max(1, st.length - 1) * 100) + '%', onclick: () => { const k = slides.findIndex(s => s.id === x.id); if (k >= 0) goTo(k); } }, h('i', null, x.name))));
+    }
     function toggleOutline() { $('#outline').classList.toggle('on'); }
     function closeOutline() { $('#outline').classList.remove('on'); }
     function setTopHidden(on) { document.body.classList.toggle('notop', !!on || embed); if (!embed) store.set('hideTop', !!on); }
@@ -913,13 +1021,20 @@
             CWP.emit('htmlready');
             return;
         }
-        if (m.k === 'quiz') { fr._quiz = m.qs; return; }
+        if (m.k === 'quiz') {
+            fr._quiz = m.qs;
+            const d = ROLE === 'teacher' && fr.contentDocument;          // 老师在自己屏幕上点了哪个选项
+            if (d && !d.__pick) { d.__pick = 1; d.addEventListener('click', ev => { const op = ev.target.closest && ev.target.closest('.op'), card = op && op.closest('.qc'); if (card) CWP.emit('quizpick', { q: +card.dataset.q, o: +op.dataset.o }); }, true); }
+            return;
+        }
         if (m.k === 'ans' && STUDENT && !MIRROR) {
             const key = String(m.q + 1);
             if (CWP.canAnswer && !CWP.canAnswer('q', key)) { e.source.postMessage({ cwb: 1, k: 'deny', q: m.q }, '*'); return; }
             if (live.sendResp) live.sendResp(slides[S.i].id, 'q:' + key, String.fromCharCode(65 + m.o), 'quiz');
             return;
         }
+        if (m.k === 'rep') { if (STUDENT && !MIRROR && live.sendResp) live.sendResp(slides[S.i].id, 'l:' + m.key, m.val, 'lesson'); if (ROLE === 'teacher') CWP.emit('lessonpick', { key: m.key, val: m.val }); return; }          // 课堂小练习：学生做的答案交给老师端
+        if (m.k === 'items') { fr._items = m.list; return; }
         if (ROLE !== 'teacher') return;
         if (m.k === 'rev') { CWP.htmlQuizReveal(); return; }
         if (m.k === 'ev' && HV.ev.length < 2500) { HV.ev.push(m.e); post(); }
@@ -931,10 +1046,11 @@
         const fr = htmlFrame(); if (!fr || !fr._quiz || HQ.data) return;
         const sl = slides[S.i]; HQ.id = sl.id;
         HQ.data = CWP.htmlQuizData ? CWP.htmlQuizData(sl, fr._quiz) : {};
-        fr.contentWindow.postMessage({ cwb: 1, k: 'reveal', data: HQ.data }, '*'); post();
+        fr.contentWindow.postMessage({ cwb: 1, k: 'reveal', data: HQ.data }, '*'); post(); CWP.emit('quizreveal');
     };
     CWP.htmlQuizInfo = () => { const fr = htmlFrame(); return fr && fr._quiz ? fr._quiz : null; };
     CWP.htmlQuizDone = () => !!HQ.data;
+    CWP.htmlItems = () => { const fr = htmlFrame(); return (fr && fr._items) || null; };
     CWP.htmlSend = msg => { const fr = htmlFrame(); if (fr && fr._ready) fr.contentWindow.postMessage(Object.assign({ cwb: 1 }, msg), '*'); };
     const fullState = () => Object.assign({}, (cur && cur.state && cur.state()) || {}, { cz: CZ.rv, hq: HQ.data ? { id: HQ.id, data: HQ.data } : null, hv: HV.id ? { id: HV.id, ev: HV.ev } : null, m: modalSync, au: audioSync, vd: videoSync, rvd: CWP.rvd, tn: CWP.turn || null, fl: CWP.fills || null, cl: CWP.cls || null });
 
@@ -1021,10 +1137,11 @@
         if (embed) document.body.classList.add('embed');
         applyScale(); addEventListener('resize', applyScale); document.addEventListener('fullscreenchange', applyScale);
         buildOutline();
-        $('#prev').onclick = () => (ROLE === 'teacher' || (cur && cur.sectionNav) ? goTo(S.i - 1) : prev());
-        $('#next').onclick = () => (ROLE === 'teacher' || (cur && cur.sectionNav) ? goTo(S.i + 1) : next());
+        $('#prev').onclick = () => (cur && cur.sectionNav ? goTo(S.i - 1) : prev());
+        $('#next').onclick = () => (cur && cur.sectionNav ? goTo(S.i + 1) : next());
         CW.spkWatch(document.body);
-        if (ROLE === 'teacher') { $('#prev').title = '上一页'; $('#next').title = '下一页（直接换页，不用点完动画和挡条）'; }
+        fxBoot();
+        // 课件里这条是“上一步 / 下一步”；老师端最下面那条才是换页
         $('#bTop').onclick = () => setTopHidden(true); $('#topShow').onclick = () => setTopHidden(false); setTopHidden(store.get('hideTop', false));
         $('#bOutline').onclick = toggleOutline; $('#bTeacher').onclick = () => { const u = new URL(location.href); u.searchParams.set('presenter', '1'); window.open(u.href, 'cw_presenter'); }; $('#bHelp').onclick = openHelp;
         $('#bFull').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); };

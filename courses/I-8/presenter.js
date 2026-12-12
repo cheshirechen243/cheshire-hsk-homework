@@ -354,7 +354,8 @@
                 h('button', { id: 'sfull', class: 'nav', title: '全屏', onclick: () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { }); } }, '⛶'));
             dock.append(bar);
         }
-        const r = rosterOf().find(x => x.email === myEmail()), me = $('#sme'), sc = $('#ssc');
+        const fx = !!(project.meta && project.meta.fx);
+        const r = rosterOf().find(x => x.email === myEmail()) || (fx ? { email: '', av: 0, name: 'Bạn' } : null), me = $('#sme'), sc = $('#ssc');
         me.style.display = sc.style.display = r ? '' : 'none';
         if (r) {
             me.querySelector('img').src = P.avatarUrl(r.av); me.querySelector('.sn').textContent = r.name;
@@ -371,17 +372,20 @@
         if (bub.dataset.k !== key) { bub.dataset.k = key; bub.className = key.replace(/\d+$/, ''); bub.innerHTML = html; }
         tickCd();
     }
-    const quizLinesOf = sl => {
-        const out = [];
-        CW.walkObjs((sl && sl.objects) || [], o => { if (o.html && /window\.__MODE="quiz"/.test(o.html)) { const m = /window\.__X=(\{[\s\S]*?\});window\.__FRAME=/.exec(o.html); try { JSON.parse(m[1]).qs.forEach(q => out.push({ q: String(q.q || ''), opts: (q.opts || []).map(String) })); } catch (e) { /* not readable */ } } });
-        if (!out.length) questionsOf(sl || {}).forEach(q => out.push({ q: q.text, opts: [] }));
-        return out;
-    };
     function sendHint(h0) { hintSent = h0 ? Object.assign({ id: Date.now() }, h0) : null; sendUi({ hint: hintSent }); renderSide(); }
     function renderScore() { const old = $('#scorebar'); if (old) old.remove(); paintBar(); }
     // flash cards: ✔ = read correctly (point + next card), ✘ = wrong (turn the card over to show the pinyin and the meaning)
     const isFlash = () => { const sl = slides[P.S] || {}; return sl.type === 'flash' || /^html:s?flash/.test(sl.tag || ''); };
     const flashDoc = () => { try { const f = $('.o-html iframe'); return f && f.contentDocument; } catch (e) { return null; } };
+    // 对 / 错 按钮跟着课件画面走：固定在内容框里靠下的位置（按 1280×720 的画面换算），窗口变大变小都不会掉出框外
+    function placeJudge() {
+        const jb = $('#jbar'), stg = $('#pstage'), view = $('#view .cw-stage'); if (!jb || !stg || !view) return;
+        const v = view.getBoundingClientRect(), p = stg.getBoundingClientRect(), k = v.width / 1280;
+        jb.style.transform = 'scale(' + k + ')';
+        jb.style.left = (v.left - p.left + v.width / 2 - 164 * k) + 'px';
+        jb.style.top = (v.top - p.top + v.height * 0.837) + 'px';
+    }
+    addEventListener('resize', () => requestAnimationFrame(placeJudge));
     function manual(n) { const cu = ord.list[ord.i]; if (cu) addScore(cu.e, n); else toast('还没有回答顺序，请直接点右边栏里同学的 +5 / +10'); }
     function flashWrong() {
         { const d0 = flashDoc(), b = d0 && d0.querySelector('[data-a=no]'); if (b) { b.click(); return; } }
@@ -394,7 +398,29 @@
         const cu = ord.list[ord.i]; if (cu) addScore(cu.e, 5); else toast('还没有回答顺序，请直接点右边栏里同学的 +5 / +10');
         const d = flashDoc(); const nb = d && d.querySelector('[data-a=next]'); if (nb) nb.click(); else P.next();
     }
+    // 课文问答答对自动加 10 分：学生在自己设备上答对的，公布答案时加给本人；没有人用设备答时，老师点中正确选项就加给当前回答的同学
+    const paid = new Set();
+    const pay = (key, email) => { if (email && !paid.has(key)) { paid.add(key); addScore(email, 10); } };
+    P.on('quizreveal', () => { if (!PRES || !project.meta.fx) return; const sl = slides[P.S]; (P.htmlQuizInfo() || []).forEach((q, qi) => respFor(sl.id, 'q:' + (qi + 1)).forEach(r => { if (q.ans >= 0 && r.val === String.fromCharCode(65 + q.ans)) pay(sl.id + '|' + qi + '|' + r.email, r.email); })); });
+    P.on('quizpick', m => { if (!PRES || !project.meta.fx) return; const sl = slides[P.S], q = (P.htmlQuizInfo() || [])[m.q], cu = ord.list[ord.i]; if (!q || q.ans !== m.o || respFor(sl.id, 'q:' + (m.q + 1)).length) return; if (!cu) return toast('还没有回答顺序，请直接点右边栏里同学的 +10'); pay(sl.id + '|' + m.q, cu.e); });
     P.on('judge', () => { if (!PRES) return; const cu = ord.list[ord.i]; if (cu) addScore(cu.e, 5); else toast('还没有回答顺序，请直接点右边栏里同学的 +5 / +10'); });
+    // 语法快答、连词成句、填空题：答对自动 +5（每人每题只加一次；刷新讲者视图也不重复加）
+    const paid5 = new Set((() => { try { return JSON.parse(sessionStorage.getItem('cw_paid5') || '[]'); } catch (e) { return []; } })());
+    function pay5(key, email) { if (!email || paid5.has(key)) return; paid5.add(key); try { sessionStorage.setItem('cw_paid5', JSON.stringify(Array.from(paid5))); } catch (e) { /* ignore */ } addScore(email, 5); }
+    const rightLesson = (key, val) => /^(选择题|舞狮)/.test(key) && / ✓$/.test(String(val));
+    function checkRight() {          // 学生在自己设备上答的：快答 / 连词当场判；填空公布答案后判
+        if (!PRES || !project.meta.fx) return; const sl = slides[P.S]; if (!sl) return;
+        const mine = allResp().filter(r => r.slide === sl.id);
+        mine.forEach(r => { if (/^l:/.test(r.key) && rightLesson(r.key.slice(2), r.val)) pay5(sl.id + '|' + r.key + '|' + r.email, r.email); });
+        if (P.czPublished && P.czPublished()) { const ans = P.czAnswersOf(sl); mine.forEach(r => { const a = /^c:/.test(r.key) && ans[r.key]; if (a && a.t && r.val === a.t) pay5(sl.id + '|' + r.key + '|' + r.email, r.email); }); }
+    }
+    setInterval(() => { try { checkRight(); } catch (e) { console.warn('pay', e); } }, 600);
+    function payTurn(key) {          // 没有人用设备答、老师在自己屏幕上替当前同学点对了
+        const sl = slides[P.S], cu = ord.list[ord.i]; if (respFor(sl.id, key).length) return;
+        if (!cu) return toast('还没有回答顺序，请直接点右边栏里同学的 +5'); pay5(sl.id + '|' + key + '|' + cu.e, cu.e);
+    }
+    P.on('lessonpick', m => { if (PRES && project.meta.fx && rightLesson(m.key, m.val)) payTurn('l:' + m.key); });
+    P.on('czpick', m => { if (PRES && project.meta.fx && m.right) payTurn(m.key); });
     // the side tab (hidden at the right edge; open it to see the whole order, drag it anywhere)
     function renderOrd() {
         const o = ordView; let tab = $('#ordtab'), panel = $('#ordpanel');
@@ -600,6 +626,9 @@
         });
     }
     function simRespondQuiz() {
+        if (simOn) { const sl2 = slides[P.S];          // 课堂小练习（快速选择、连词成句）：模拟学生也交答案
+            SIMS.forEach((s, k) => setTimeout(() => { if (slides[P.S] !== sl2) return; (P.htmlItems && P.htmlItems() || []).forEach(it => { const key = 'l:' + it.key; if (simResp.some(r => r.email === s.email && r.slide === sl2.id && r.key === key)) return; simResp.push({ slide: sl2.id, key, val: it.vals[Math.floor(Math.random() * it.vals.length)], email: s.email, name: s.name, ts: Date.now(), type: 'lesson' }); }); renderSide(); }, 1800 + k * 900));
+        }
         if (simOn && $('#view .cw-stage .cz') && (pageMode[(slides[P.S] || {}).id] || 'class') !== 'order') {        // fill-in-the-blank page: the simulated students fill the blanks too
             const sl1 = slides[P.S];
             SIMS.forEach((s, k) => setTimeout(() => {
@@ -651,14 +680,14 @@
             h('span', { class: 'sep' }), mkTool('edit', '✎', '修改文字：点文字框直接改（学生和下次上课都会看到）'),
             h('span', { class: 'sep' }), act('▦', '所有页面（G）', openGrid), act('🪟', '打开“学生同款窗口”（Meet 共享 / 录制用）', openMirror), act('⛶', '全屏', () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); }),
             pal, h('span', { class: 'grow' }), LIVE ? h('button', { class: 'btn end', title: '下课：结束课堂并关闭这个窗口', onclick: endClass }, '结束课堂') : null);
-        const foot = h('div', { id: 'pfoot' }, act('◀', '上一步（←）', () => P.prev()), h('span', { id: 'ppos' }), act('▶', '下一步（→ / 空格）', () => P.next()),
+        const foot = h('div', { id: 'pfoot' }, act('◀', '上一页', () => { if (P.S > 0) P.goTo(P.S - 1); }), h('span', { id: 'ppos' }), act('▶', '下一页（直接换页，不用点完动画和挡条）', () => { if (P.S < slides.length - 1) P.goTo(P.S + 1); }),
             h('span', { id: 'pstep' }), h('span', { id: 'pscore' }, h('button', { class: 'btn sc-ok', id: 'sc-ok', title: '读对了：给当前同学加 5 分，并翻到下一张（Y）', onclick: flashRight }, '✔ 对 +5'), h('button', { class: 'btn sc-no', id: 'sc-no', title: '读错了：翻面看拼音和意思（X）', onclick: flashWrong }, '✘ 错')), h('span', { class: 'grow' }), h('label', { id: 'pauto', title: '全部在线学生答完选择题就自动显示答案' }, h('input', { type: 'checkbox', checked: true, onchange: e => { autoOn = e.target.checked; checkAuto(); } }), ' 答完自动显示答案'),
             h('button', { class: 'btn', id: 'prev-rv', onclick: () => P.cur && P.cur.quizReveal && P.cur.quizReveal() }, '显示答案 ✅'));
         const side = h('aside', { id: 'pside' },
             h('section', null, h('h4', null, '下一步'), h('div', { id: 'pnext' }), h('div', { id: 'pnextl' })),
             h('section', { id: 'pcdsec' }, h('h4', null, '⏱ 倒计时（学生底部条同步计时）'), h('div', { id: 'pcd' })),
             h('section', { id: 'phsec' }, h('h4', null, '💬 学生的提示气泡'), h('div', { id: 'phint' })),
-            h('section', null, h('h4', { class: 'rowh' }, h('span', null, '备注（点一下可以改）'), h('button', { class: 'btn sm', id: 'pnotebtn', title: '把备注里以问号结尾的问句（和下面“提问”里的一样）发到学生底部条的提示气泡', onclick: () => { } }, '💬 问句发到学生气泡')), h('div', { id: 'pnotes' })),
+            h('section', null, h('h4', { class: 'rowh' }, h('span', null, '备注（点一下可以改）')), h('div', { id: 'pnotes' })),
             h('section', { id: 'pqsec' }, h('h4', null, '提问（点“发给全班”让学生打字回答）'), h('div', { id: 'pq' })),
             h('section', { id: 'pmsec' }, h('h4', null, '本页回答方式'), h('div', { id: 'pmode' })),
             h('section', null, h('h4', { class: 'rowh' }, h('span', { id: 'pstuh' }, '学生'), h('span', { id: 'pstuadd' }, h('button', { title: '给框住的同学加 5 分', onclick: () => addScore(selEmail(), 5) }, '+5'), h('button', { title: '给框住的同学加 10 分', onclick: () => addScore(selEmail(), 10) }, '+10'))), h('div', { id: 'pstu' }), h('div', { id: 'pord' })),
@@ -678,6 +707,8 @@
             if (live.ref) {
                 await live.ref.update({ open: false, started: false, final: Object.assign({}, score), endedAt: Date.now() });
                 const ms = await live.ref.collection('members').get(); const b = live.db.batch(); ms.docs.forEach(d => b.delete(d.ref)); await b.commit();
+                const se = (await live.ref.get()).data();          // 下课：这个班不能再打开整课课件
+                if (se && se.courseId && window.firebase) await live.db.collection('courseKeys').doc(se.courseId).set({ allow: firebase.firestore.FieldValue.arrayRemove(se.cls) }, { merge: true });
             }
         } catch (e) { console.warn('end', e); }
         lcPost({ t: 'end' });
@@ -743,28 +774,26 @@
         String(sl.notes || '').split('\n').forEach((ln, idx) => { const t = ln.trim(); if (/[？?]$/.test(t) && t.length > 3) out.push({ idx, text: t, slide: sl.id }); });
         return out;
     }
-    const keyLabel = k => /^q:/.test(k) ? '第 ' + k.slice(2) + ' 题' : /^c:/.test(k) ? '填空 ' + (+k.split(':')[2] + 1) : /^w:/.test(k) ? '笔顺 ' + k.slice(2) : /^n:/.test(k) ? '提问' : k;
+    const keyLabel = k => /^l:/.test(k) ? k.slice(2) : /^q:/.test(k) ? '第 ' + k.slice(2) + ' 题' : /^c:/.test(k) ? '填空 ' + (+k.split(':')[2] + 1) : /^w:/.test(k) ? '笔顺 ' + k.slice(2) : /^n:/.test(k) ? '提问' : k;
     function renderSide() {
         if (!PRES || !$('#pside')) return;
         const sl = slides[P.S], st = P.cur && P.cur.state ? P.cur.state() : {};
         if (hintSent && hintSent.slide === sl.id) { hintSent = null; sendUi({ hint: null }); }      // the questions are now on the page itself
         safe(() => {
             const bx = $('#pcd'); bx.innerHTML = '';
-            [30, 60, 90].forEach(s => bx.append(h('button', { class: 'btn sm', onclick: () => { const c = { id: Date.now(), sec: s }; cdSet(c); sendUi({ cd: c }); } }, s + ' 秒')));
+            [10, 15, 30, 60, 90].forEach(s => bx.append(h('button', { class: 'btn sm', onclick: () => { const c = { id: Date.now(), sec: s }; cdSet(c); sendUi({ cd: c }); } }, s + ' 秒')));
             const keep = $('#pcdin') ? $('#pcdin').value : (window._cdIn || '');
             const cin = h('input', { id: 'pcdin', type: 'number', min: 5, max: 3600, placeholder: '秒', title: '自定义时间（秒），回车开始', style: { width: '4.2rem' } }); cin.value = keep; cin.oninput = () => { window._cdIn = cin.value; };
             const go = () => { const s = Math.round(+cin.value); if (s >= 3 && s <= 7200) { const c = { id: Date.now(), sec: s }; cdSet(c); sendUi({ cd: c }); } };
             cin.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); }; cin.onkeyup = e => e.stopPropagation();
-            bx.append(cin, h('button', { class: 'btn sm', title: '按左边输入的秒数开始', onclick: go }, '开始'));
+            bx.append(h('div', { style: { flexBasis: '100%', width: '100%', height: '.45rem' } }), cin, h('button', { class: 'btn sm', title: '按左边输入的秒数开始', onclick: go }, '开始'));
             bx.append(h('button', { class: 'btn sm', onclick: () => { cdSet(null); sendUi({ cd: null }); } }, '停止'), h('span', { id: 'pcdshow' }));
             tickCd();
         }, 'cd');
         safe(() => {
             const bx = $('#phint'); bx.innerHTML = '';
-            const nx = slides[P.S + 1], lines = nx ? quizLinesOf(nx) : [];
             if (hintSent) bx.append(h('div', { class: 'pqt' }, '已发给全班：' + (hintSent.lines ? hintSent.lines.map(l => l.q).join(' / ') : hintSent.text)), h('button', { class: 'btn sm', onclick: () => sendHint(null) }, '收回，改回默认提示'));
-            else if (lines.length) bx.append(h('div', { class: 'pqt' }, '下一页的题目：'), ...lines.map((l, i) => h('div', { class: 'pqt' }, (i + 1) + '. ' + l.q + (l.opts.length ? '（' + l.opts.length + ' 个选项）' : ''))), h('button', { class: 'btn sm', title: '题目和选项会显示在学生底部条的提示气泡里，听课文时让他们知道要抓什么信息', onclick: () => sendHint({ lines: lines.map(l => ({ q: l.q })), slide: nx.id }) }, '把下一页的题目发给全班'));
-            else bx.append(h('div', { class: 'pqt', style: { opacity: .7 } }, '下一页没有选择题。也可以自己写一句：'));
+            else bx.append(h('div', { class: 'pqt', style: { opacity: .7 } }, '自己写一句提示：'));
             const inp = h('input', { type: 'text', placeholder: '自定义提示，回车发送', style: { width: '100%', marginTop: '4px' } });
             inp.onkeydown = e => { if (e.key === 'Enter' && inp.value.trim()) sendHint({ text: inp.value.trim() }); };
             if (!hintSent) bx.append(inp);
@@ -772,7 +801,7 @@
         safe(() => {
             $('#ppos').textContent = (P.S + 1) + ' / ' + slides.length + '  ' + P.slideLabel(sl, P.S);
             $('#pstep').textContent = st && st.k != null && st.total ? '步骤 ' + st.k + ' / ' + st.total : (st && st.pos ? '闪卡 ' + st.pos + ' / ' + st.total : '');
-            const nt = $('#pnotes'), nb = $('#pnotebtn'); if (nb) { const nq = questionsOf(sl); nb.style.display = nq.length ? '' : 'none'; nb.onclick = () => sendHint({ lines: nq.map(q => ({ q: q.text })) }); }
+            const nt = $('#pnotes');
             if (!nt.querySelector('textarea')) {
                 nt.innerHTML = sl.notes ? notesHtml(sl) : esc('（这一页没有备注，点这里可以写）');
                 nt.onclick = () => {
@@ -810,7 +839,7 @@
                 const btns = sent
                     ? [activeQ.mode === 'class' && !activeQ.closed ? h('button', { class: 'btn sm', onclick: () => { activeQ.closed = true; lastQA = ''; syncQA(); sendUi({ q: activeQ }); renderSide(); } }, '截止并公布') : null, h('button', { class: 'btn sm', onclick: recallQ }, '收回')]
                     : [h('button', { class: 'btn sm', onclick: () => sendQ(q, 'class') }, '发给全班'), cu ? h('button', { class: 'btn sm', title: '只让当前轮到的同学回答，答完全班都能看到', onclick: () => sendQ(q, 'one') }, '发给 ' + cu.name) : null];
-                pq.append(h('div', { class: 'pqi' + (sent ? ' sent' : '') }, h('div', { class: 'pqt' }, q.text), h('div', { class: 'pqb' }, btns)));
+                pq.append(h('div', { class: 'pqi' + (sent ? ' sent' : '') }, h('div', { class: 'pqt' }, q.text), h('div', { class: 'pqb' }, btns, h('button', { class: 'btn sm', title: '只把这一句发到学生底部条的提示气泡', onclick: () => sendHint({ lines: [{ q: q.text }] }) }, '💬 发气泡'))));
                 if (sent) {
                     const ans = respFor(q.slide, 'n:' + q.idx).sort((a, b) => (a.ts || 0) - (b.ts || 0));
                     pq.append(h('div', { class: 'pans' }, ans.length ? ans.map(r => h('div', null, h('b', null, nameOf(r.email) + '：'), r.val)) : h('i', null, '等待学生回答…')));
@@ -849,7 +878,7 @@
             rows.forEach(r => box.append(h('div', { class: 'par' }, h('img', { src: P.avatarUrl(avOf(r.email)), alt: '' }), h('b', null, nameOf(r.email)), h('span', { class: 'pk' }, keyLabel(r.key)), h('span', { class: 'pv' }, r.val))));
         }, 'answers');
         const fd = flashDoc(), fb = isFlash() && !(fd && fd.querySelector('[data-a=ok]')) && !$('.jb'); ['sc-ok', 'sc-no'].forEach(id => { const b = $('#' + id); if (b) b.style.display = 'none'; });
-        { let jb = $('#jbar'); const stg = $('#pstage'); if (fb && stg) { if (!jb) { jb = h('div', { id: 'jbar' }, h('button', { class: 'jok', title: '读对了：给当前同学加 5 分，并翻到下一张（Y）', onclick: flashRight }, '✔ 对 +5'), h('button', { class: 'jno', title: '读错了：翻面看拼音和意思（X）', onclick: flashWrong }, '✘ 错')); stg.append(jb); } } else if (jb) jb.remove(); }
+        { let jb = $('#jbar'); const stg = $('#pstage'); if (fb && stg) { if (!jb) { jb = h('div', { id: 'jbar' }, h('button', { class: 'jok', title: '读对了：给当前同学加 5 分，并翻到下一张（Y）', onclick: flashRight }, '✔ 对'), h('button', { class: 'jno', title: '读错了：翻面看拼音和意思（X）', onclick: flashWrong }, '✘ 错')); stg.append(jb); } placeJudge(); } else if (jb) jb.remove(); }
         renderScore();
         const rv = $('#prev-rv'); if (rv) rv.style.display = P.cur && P.cur.hasQuiz ? '' : 'none';
         const au = $('#pauto'); if (au) au.style.display = P.cur && P.cur.hasQuiz && live.ref ? '' : 'none';
@@ -889,6 +918,7 @@
             renderSide(); renderNext();
         }
         redraw(); applyBoard();
+        if (STUDENT && project.meta && project.meta.fx) { P.on('render', paintBar); paintBar(); }
     }
     function pushBoardInk() { lcPost({ t: 'ink', key: inkKey(), strokes: ink[inkKey()] || [] }); }
     if (P.cur) init(); else P.on('boot', init);

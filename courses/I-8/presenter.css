@@ -138,9 +138,9 @@ body.student #pos{display:none}
 #pstu .ps.sel .psc b{color:#8a3d1a}
 #pstu .ps .psc{margin-top:0}
 #pstage{position:relative}
-#jbar{position:absolute;left:50%;transform:translateX(-50%);bottom:8%;z-index:30;display:flex;gap:.8rem}
-#jbar button{border:0;border-radius:1.2rem;font-weight:800;font-size:.95rem;padding:.2rem 1rem;color:#fff;cursor:pointer;box-shadow:0 2px 0 rgba(0,0,0,.25)}
-#jbar .jok{background:#3f9e5a}#jbar .jno{background:#d4503c}#jbar button:hover{filter:brightness(1.1)}
+#jbar{position:absolute;left:0;top:0;transform-origin:0 0;z-index:30;display:flex;gap:52px}
+#jbar button{width:138px;height:50px;border-radius:18px;font:900 26px/1 'Microsoft YaHei',sans-serif;cursor:pointer;white-space:nowrap}
+#jbar .jok{background:#daedda;color:#4f9d47;border:3px solid #c9e3c9}#jbar .jno{background:#f0dadc;color:#c2434a;border:3px solid #eac8cb}#jbar button:hover{filter:brightness(1.1)}
 
 /* students' bottom bar: every part has a fixed place and size (progress | friend | bubble | points | countdown | full screen) */
 body.student #dock{display:grid !important;grid-template-columns:clamp(8rem,22vw,22rem) 7.5rem minmax(0,1fr) 5.2rem 6.6rem 3rem;column-gap:.7rem;align-items:center;justify-content:stretch;padding:0 1rem}
@@ -167,3 +167,6 @@ body.student #dock{background:#1d1411 !important;-webkit-backdrop-filter:none !i
 body.student #scdv.idle{color:#9a948f}
 body.student #sbub.note{color:#000;font-family:'[UEE] TuffW01-Normal Pinyin','KaiTi','Kaiti SC','STKaiti',serif;font-weight:400}
 body.student .pbar{bottom:86px !important}
+
+/* 提问：问题一行，按钮另起一行 */
+.pqi .pqt{flex:1 1 100%}
